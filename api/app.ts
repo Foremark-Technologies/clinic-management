@@ -1,0 +1,440 @@
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import {
+  type Ctx,
+  type Env,
+  type Row,
+  Problem,
+  choice,
+  date,
+  found,
+  id,
+  link,
+  money,
+  need,
+  owner,
+  phone,
+  str,
+} from './core';
+import { hashPassword, limit, login, logout, session } from './security';
+import { BillingService } from './BillingService';
+const app = new Hono<Env>().basePath('/api');
+export default app;
+const categories = ['Consultation', 'Diagnostics / Lab', 'Procedures', 'Day-Care / Bed'];
+const query = (c: Ctx, sql: string, args: unknown[] = []) => c.env.db.query(sql, args);
+const one = async (c: Ctx, sql: string, args: unknown[] = []) => found((await query(c, sql, args))[0]);
+app.onError((e, c) => {
+  if (e instanceof Problem) return c.json({ error: e.message }, e.code);
+  const code = (e as Error & { code?: string }).code;
+  if (code === '23505') return c.json({ error: 'That entry already exists.' }, 409);
+  if (code === '23503' || code?.startsWith('22') || code === '23514')
+    return c.json({ error: 'Check amounts, dates and linked records.' }, 400);
+  console.error('Request failed', c.req.path, code || e.name);
+  return c.json({ error: 'Could not complete the request. Please try again.' }, 500);
+});
+app.use('*', async (c, next) => {
+  c.header('Cache-Control', 'private, no-store');
+  c.header('X-Robots-Tag', 'noindex, nofollow');
+  c.header('X-Content-Type-Options', 'nosniff');
+  await next();
+});
+app.use(
+  '*',
+  bodyLimit({ maxSize: 65536, onError: (c) => c.json({ error: 'Request too large.' }, 413) }),
+);
+app.use('*', async (c, next) => {
+  if (c.req.method !== 'GET') {
+    const origin = c.req.header('origin');
+    if (
+      (origin && origin !== new URL(c.req.url).origin) ||
+      c.req.header('sec-fetch-site') === 'cross-site' ||
+      c.req.header('content-type')?.split(';')[0] !== 'application/json'
+    )
+      throw new Problem('Invalid request origin or format.', 403);
+    const b = await c.req.json().catch(() => null);
+    need(b && typeof b === 'object' && !Array.isArray(b), 'Send a JSON object.');
+    c.set('body', b);
+  }
+  await next();
+});
+app.post('/auth/login', login);
+app.post('/login', login);
+app.get('/auth/session', async (c) => c.json(await session(c, true)));
+app.post('/auth/logout', logout);
+app.post('/logout', logout);
+app.get('/public/profile', async (c) => {
+  const [clinic, doctors] = await Promise.all([
+    one(c, 'SELECT *,clinic_today()::text AS today FROM clinic_profile WHERE id=1'),
+    query(c, 'SELECT * FROM doctors ORDER BY sort_order,id'),
+  ]);
+  return c.json({ clinic, doctors });
+});
+app.get('/public/rates', async (c) => {
+  const lang = choice(c.req.query('lang') || 'en', ['en', 'mr', 'hi']);
+  const category = c.req.query('category') || '';
+  const search = str(c.req.query('q'), 120, false);
+  const rates = await query(
+    c,
+    `SELECT * FROM services WHERE is_active AND ($1='' OR category=$1)
+ AND strpos(lower(concat_ws(' ',name_en,name_mr,name_hi,notes_en,notes_mr,notes_hi)),lower($2))>0 ORDER BY id`,
+    [category, search],
+  );
+  return c.json({
+    rates: rates.map((r) => ({ ...r, name: r['name_' + lang], notes: r['notes_' + lang] })),
+    ...(await one(c, 'SELECT max(updated_at) AS updated_at FROM services')),
+  });
+});
+async function complaint(c: Ctx, walk = false) {
+  if (!walk) await limit(c, 'complaint', 6);
+  const b = c.var.body;
+  return one(
+    c,
+    `INSERT INTO complaints(patient_name,phone,category,summary,source) VALUES($1,$2,$3,$4,$5) RETURNING ticket_no`,
+    [
+      str(b.patient_name),
+      phone(b.phone),
+      choice(b.category, ['Billing', 'Delay', 'Staff', 'Records', 'Other']),
+      str(b.summary, 2000),
+      walk ? 'Walk-in' : 'QR',
+    ],
+  );
+}
+app.post('/public/complaints', async (c) => c.json(await complaint(c), 201));
+app.use('/admin/*', async (c, next) => {
+  await session(c);
+  if (!/^\/api\/admin\/(patients(\/\d+)?|appointments|estimates|invoices|complaints)$/.test(c.req.path))
+    owner(c);
+  await next();
+});
+app.get('/admin/overview', async (c) =>
+  c.json(
+    await one(
+      c,
+      `WITH totals AS (
+ SELECT coalesce(sum(total_inr) FILTER(WHERE status='Due'),0) AS dues,
+ coalesce(sum(total_inr) FILTER(WHERE payment_mode='Cash' AND status='Paid' AND (paid_at AT TIME ZONE 'Asia/Kolkata')::date=clinic_today()),0) AS cash,
+ coalesce(sum(total_inr) FILTER(WHERE payment_mode='UPI' AND status='Paid' AND (paid_at AT TIME ZONE 'Asia/Kolkata')::date=clinic_today()),0) AS upi,
+ coalesce(sum(total_inr) FILTER(WHERE payment_mode='Card' AND status='Paid' AND (paid_at AT TIME ZONE 'Asia/Kolkata')::date=clinic_today()),0) AS card FROM invoices)
+ SELECT *, (SELECT count(DISTINCT patient_id)::int FROM appointments WHERE visit_date=clinic_today() AND status!='Cancelled') AS patients,
+ (SELECT count(*)::int FROM complaints WHERE status!='Resolved') AS complaints FROM totals`,
+    ),
+  ),
+);
+app.get('/admin/services', async (c) => c.json(await query(c, 'SELECT * FROM services ORDER BY id')));
+app.get('/admin/audit', async (c) =>
+  c.json(
+    await query(
+      c,
+      `SELECT l.*,s.name_en,u.name FROM rate_audit_logs l JOIN services s ON l.service_id=s.id
+ JOIN users u ON l.changed_by=u.id ORDER BY l.id DESC`,
+    ),
+  ),
+);
+app.on(['POST', 'PATCH'], '/admin/services', async (c) => {
+  const b = c.var.body,
+    edit = c.req.method === 'PATCH';
+  const prev = edit ? await one(c, 'SELECT * FROM services WHERE id=$1', [id(b.id)]) : {};
+  const r: Row = { is_active: true, ...prev, ...b };
+  need(typeof r.is_active === 'boolean');
+  const args = [
+    choice(r.category, categories),
+    str(r.name_en),
+    str(r.name_mr),
+    str(r.name_hi),
+    money(r.rate_inr),
+    str(r.notes_en, 240, false),
+    str(r.notes_mr, 240, false),
+    str(r.notes_hi, 240, false),
+    r.is_active,
+    c.var.user.id,
+  ];
+  if (edit) args.push(id(b.id), prev.updated_at);
+  const change = edit
+    ? `previous AS (SELECT * FROM services WHERE id=$11 AND date_trunc('milliseconds',updated_at)=date_trunc('milliseconds',$12::timestamptz) FOR UPDATE),
+ changed AS (UPDATE services s SET category=$1,name_en=$2,name_mr=$3,name_hi=$4,rate_inr=$5,notes_en=$6,notes_mr=$7,notes_hi=$8,is_active=$9,updated_at=now()
+ FROM previous p WHERE s.id=p.id RETURNING s.*,p.rate_inr AS old_rate,p.is_active AS was_active)`
+    : `changed AS (INSERT INTO services(category,name_en,name_mr,name_hi,rate_inr,notes_en,notes_mr,notes_hi,is_active)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *,NULL::numeric AS old_rate,NULL::boolean AS was_active)`;
+  return c.json(
+    await one(
+      c,
+      `WITH ${change}, logged AS (INSERT INTO rate_audit_logs(service_id,changed_by,old_rate,new_rate,was_active,is_active)
+ SELECT id,$10,old_rate,rate_inr,was_active,is_active FROM changed RETURNING service_id) SELECT changed.* FROM changed JOIN logged ON changed.id=logged.service_id`,
+      args,
+    ),
+  );
+});
+app.get('/admin/patients', async (c) => {
+  const q = str(c.req.query('q'), 120, false);
+  return c.json(
+    await query(
+      c,
+      `SELECT id,name,phone,patient_code,age,sex FROM patients
+ WHERE strpos(lower(concat_ws(' ',name,phone,patient_code)),lower($1))>0 ORDER BY id DESC`,
+      [q],
+    ),
+  );
+});
+app.get('/admin/patients/:id', async (c) => {
+  const params = [id(c.req.param('id'))];
+  const [patient, history] = await Promise.all([
+    one(c, 'SELECT * FROM patients WHERE id=$1', params),
+    query(
+      c,
+      `
+ SELECT 'Visit' AS type,a.id,d.name AS label,v.created_at,NULL::numeric AS total_inr FROM visits v
+ JOIN appointments a ON a.id=v.appointment_id JOIN doctors d ON d.id=a.doctor_id WHERE v.patient_id=$1
+ UNION ALL SELECT 'Estimate',id,estimate_no,created_at,total_inr FROM estimates WHERE patient_id=$1
+ UNION ALL SELECT 'Invoice',id,invoice_no||' · '||status,created_at,total_inr FROM invoices WHERE patient_id=$1 ORDER BY created_at DESC`,
+      params,
+    ),
+  ]);
+  return c.json({ patient, history });
+});
+app.on(['POST', 'PATCH'], '/admin/patients', async (c) => {
+  const b = c.var.body,
+    edit = c.req.method === 'PATCH';
+  const r = edit ? { ...(await one(c, 'SELECT * FROM patients WHERE id=$1', [id(b.id)])), ...b } : b;
+  const args = [
+    str(r.name),
+    phone(r.phone),
+    id(r.age, 0, 125),
+    choice(r.sex, ['Female', 'Male', 'Other', 'Undisclosed']),
+    str(r.address, 500, false),
+    str(r.allergies_notes, 1500, false),
+  ];
+  return c.json(
+    await one(
+      c,
+      edit
+        ? 'UPDATE patients SET name=$1,phone=$2,age=$3,sex=$4,address=$5,allergies_notes=$6 WHERE id=$7 RETURNING *'
+        : 'INSERT INTO patients(name,phone,age,sex,address,allergies_notes) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
+      edit ? [...args, id(b.id)] : args,
+    ),
+  );
+});
+app.get('/admin/appointments', async (c) => {
+  const day = c.req.query('date');
+  return c.json(
+    await query(
+      c,
+      `SELECT a.*,a.visit_date::text AS day,p.name,p.phone,p.patient_code,p.age,p.sex,d.name AS doctor FROM appointments a
+ JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id
+ WHERE visit_date=coalesce($1::date,clinic_today()) ORDER BY a.id`,
+      [day ? date(day) : null],
+    ),
+  );
+});
+app.post('/admin/appointments', async (c) => {
+  const b = c.var.body;
+  return c.json(
+    await one(c, 'SELECT * FROM new_token($1,$2,coalesce($3::date,clinic_today()))', [
+      id(b.patient_id),
+      id(b.doctor_id),
+      b.visit_date ? date(b.visit_date) : null,
+    ]),
+    201,
+  );
+});
+app.patch('/admin/appointments', async (c) => {
+  const { id: n, status } = c.var.body;
+  return c.json(
+    await one(
+      c,
+      `UPDATE appointments SET status=$2 WHERE id=$1 AND (
+ (status='Booked' AND $2='Waiting') OR (status='Waiting' AND $2='In Consultation') OR
+ (status='In Consultation' AND $2='Completed') OR ($2='Cancelled' AND status NOT IN ('Completed','Cancelled'))) RETURNING *`,
+      [id(n), str(status)],
+    ),
+  );
+});
+app.get('/admin/visits/:id', async (c) => {
+  const args = [id(c.req.param('id'))];
+  const appointment = await one(
+    c,
+    `SELECT a.*,a.visit_date::text AS day,p.name,p.phone,p.patient_code,p.age,p.sex,p.allergies_notes,d.name AS doctor,d.council_reg_no
+ FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id WHERE a.id=$1`,
+    args,
+  );
+  const [visit] = await query(
+    c,
+    'SELECT *,follow_up::text AS next_date FROM visits WHERE appointment_id=$1',
+    args,
+  );
+  return c.json({ appointment, visit: visit || null });
+});
+app.on(['POST', 'PATCH'], '/admin/visits', async (c) => {
+  const b = c.var.body;
+  need(Array.isArray(b.rx_json) && b.rx_json.length <= 25);
+  const meds = b.rx_json.map((m: Row) => ({
+    name: str(m?.name),
+    dose: str(m.dose),
+    frequency: str(m.frequency),
+    days: id(m.days, 1, 365),
+  }));
+  const vitals = Object.fromEntries(
+    ['bp', 'pulse', 'temperature', 'spo2', 'weight'].map((k) => [k, str(b.vitals_json?.[k], 32, false)]),
+  );
+  return c.json(
+    await one(
+      c,
+      `INSERT INTO visits(appointment_id,patient_id,doctor_id,vitals_json,diagnosis,rx_json,follow_up,discharge_summary)
+ SELECT id,patient_id,doctor_id,$2::jsonb,$3,$4::jsonb,$5,$6 FROM appointments WHERE id=$1 AND status!='Cancelled'
+ ON CONFLICT(appointment_id) DO UPDATE SET vitals_json=excluded.vitals_json,diagnosis=excluded.diagnosis,rx_json=excluded.rx_json,
+ follow_up=excluded.follow_up,discharge_summary=excluded.discharge_summary,updated_at=now() RETURNING *`,
+      [
+        id(b.appointment_id),
+        JSON.stringify(vitals),
+        str(b.diagnosis, 1500),
+        JSON.stringify(meds),
+        b.follow_up ? date(b.follow_up) : null,
+        str(b.discharge_summary, 4000, false),
+      ],
+    ),
+  );
+});
+for (const kind of ['invoices', 'estimates'] as const) {
+  app.get('/admin/' + kind, async (c) =>
+    c.json(
+      await query(
+        c,
+        `SELECT d.*,p.name,p.patient_code,p.phone FROM ${kind} d JOIN patients p ON p.id=d.patient_id ORDER BY d.id DESC`,
+      ),
+    ),
+  );
+  app.post('/admin/' + kind, async (c) => c.json(await new BillingService(c).create(kind), 201));
+}
+app.patch('/admin/invoices', async (c) => c.json(await new BillingService(c).update()));
+app.patch('/admin/estimates', async (c) =>
+  c.json(
+    await one(
+      c,
+      'UPDATE estimates SET consented_at=now() WHERE id=$1 AND consented_at IS NULL RETURNING *',
+      [id(c.var.body.id)],
+    ),
+  ),
+);
+app.post('/admin/complaints', async (c) => c.json(await complaint(c, true), 201));
+app.get('/admin/complaints', async (c) => {
+  const { status, from, to } = c.req.query();
+  const rows = await query(
+    c,
+    `SELECT * FROM complaints WHERE ($1='' OR status=$1)
+ AND ($2::date IS NULL OR (created_at AT TIME ZONE 'Asia/Kolkata')::date >= $2)
+ AND ($3::date IS NULL OR (created_at AT TIME ZONE 'Asia/Kolkata')::date <= $3) ORDER BY id DESC`,
+    [status || '', from ? date(from) : null, to ? date(to) : null],
+  );
+  if (c.req.query('export') !== 'csv') return c.json(rows);
+  const cols = [
+    'ticket_no',
+    'created_at',
+    'source',
+    'patient_name',
+    'phone',
+    'category',
+    'summary',
+    'status',
+    'resolution_note',
+    'resolved_at',
+  ];
+  function csv(x: unknown) {
+    const s = x instanceof Date ? x.toISOString() : String(x ?? '');
+    return (
+      '"' +
+      (/^[\s\u0000-\u001f]*[=+@\-＝＋－＠]|^[\r\n\t]/u.test(s) ? "'" : '') +
+      s.replaceAll('"', '""') +
+      '"'
+    );
+  }
+  c.header('Content-Disposition', 'attachment; filename="complaints.csv"');
+  return c.body(
+    '\uFEFF' + [cols.join(','), ...rows.map((r) => cols.map((k) => csv(r[k])).join(','))].join('\r\n'),
+    200,
+    { 'Content-Type': 'text/csv; charset=utf-8' },
+  );
+});
+app.patch('/admin/complaints', async (c) => {
+  const b = c.var.body,
+    status = choice(b.status, ['Open', 'In Progress', 'Resolved']);
+  const note = str(b.resolution_note, 2000, status === 'Resolved');
+  return c.json(
+    await one(
+      c,
+      `UPDATE complaints SET status=$2,resolution_note=$3,resolved_at=CASE WHEN $2='Resolved' THEN coalesce(resolved_at,now()) END WHERE id=$1 RETURNING *`,
+      [id(b.id), status, note],
+    ),
+  );
+});
+app.patch('/admin/profile', async (c) => {
+  const b = c.var.body;
+  return c.json(
+    await one(
+      c,
+      `UPDATE clinic_profile SET name=$1,category=$2,reg_no=$3,address=$4,phone=$5,whatsapp=$6,cert_url=$7,kyd_qr_url=$8,map_embed_url=$9,
+ timings_json=$10::jsonb,updated_at=now() WHERE id=1 RETURNING *`,
+      [
+        str(b.name),
+        str(b.category),
+        str(b.reg_no),
+        str(b.address, 500),
+        phone(b.phone),
+        phone(b.whatsapp),
+        link(b.cert_url),
+        link(b.kyd_qr_url),
+        link(b.map_embed_url, true),
+        JSON.stringify({ weekdays: str(b.weekdays), weekend: str(b.weekend) }),
+      ],
+    ),
+  );
+});
+app.on(['POST', 'PATCH'], '/admin/doctors', async (c) => {
+  const b = c.var.body,
+    edit = c.req.method === 'PATCH';
+  const args = [
+    str(b.name),
+    str(b.qualification),
+    str(b.council_reg_no),
+    str(b.specialty),
+    str(b.timings),
+    link(b.photo_url),
+    id(b.sort_order ?? 0, 0),
+  ];
+  return c.json(
+    await one(
+      c,
+      edit
+        ? 'UPDATE doctors SET name=$1,qualification=$2,council_reg_no=$3,specialty=$4,timings=$5,photo_url=$6,sort_order=$7 WHERE id=$8 RETURNING *'
+        : 'INSERT INTO doctors(name,qualification,council_reg_no,specialty,timings,photo_url,sort_order) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+      edit ? [...args, id(b.id)] : args,
+    ),
+  );
+});
+app.get('/admin/staff', async (c) =>
+  c.json(await query(c, 'SELECT id,name,login_id,role,is_active FROM users ORDER BY id')),
+);
+app.on(['POST', 'PATCH'], '/admin/staff', async (c) => {
+  const b = c.var.body,
+    edit = c.req.method === 'PATCH';
+  need(!edit || id(b.id) !== c.var.user.id, 'Use a second owner account to change this account.');
+  const loginId = str(b.login_id, 64).toLowerCase();
+  need(/^[a-z0-9._@-]+$/.test(loginId), 'Use letters, numbers, dots, dashes or @ in the login.');
+  const hash = edit && !b.password ? null : await hashPassword(b.password, c.env.SESSION_SECRET);
+  const args = [
+    str(b.name),
+    loginId,
+    choice(b.role, ['reception', 'owner']),
+    hash,
+    b.is_active !== false,
+  ];
+  return c.json(
+    await one(
+      c,
+      edit
+        ? `WITH revoked AS (DELETE FROM sessions WHERE user_id=$6)
+ UPDATE users SET name=$1,login_id=$2,role=$3,password_hash=coalesce($4,password_hash),is_active=$5 WHERE id=$6 RETURNING id`
+        : 'INSERT INTO users(name,login_id,role,password_hash,is_active) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+      edit ? [...args, id(b.id)] : args,
+    ),
+  );
+});
+app.notFound((c) => c.json({ error: 'Route unavailable.' }, 404));

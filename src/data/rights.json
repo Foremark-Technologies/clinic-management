@@ -1,0 +1,145 @@
+[
+  {
+    "number": "01",
+    "title": {
+      "en": "Right to Information",
+      "mr": "माहितीचा अधिकार",
+      "hi": "सूचना का अधिकार"
+    },
+    "description": {
+      "en": "Clear, understandable information about your diagnosis, proposed treatment options, and expected outcomes in your preferred language.",
+      "mr": "तुमच्या आजाराचे निदान, उपचार पर्याय आणि अपेक्षित परिणामांची तुमच्या पसंतीच्या भाषेत स्पष्ट माहिती मिळण्याचा अधिकार.",
+      "hi": "आपकी पसंदीदा भाषा में निदान, प्रस्तावित उपचार विकल्पों और संभावित परिणामों की स्पष्ट जानकारी पाने का अधिकार।"
+    }
+  },
+  {
+    "number": "02",
+    "title": {
+      "en": "Right to Records & Reports",
+      "mr": "वैद्यकीय नोंदी व अहवालांचा अधिकार",
+      "hi": "मेडिकल रिकॉर्ड और रिपोर्ट का अधिकार"
+    },
+    "description": {
+      "en": "Request copies of your clinical records, test results and itemised bills.",
+      "mr": "वैद्यकीय नोंदी, चाचणी अहवाल व तपशीलवार बिलांच्या प्रती मागण्याचा अधिकार.",
+      "hi": "चिकित्सा रिकॉर्ड, जांच रिपोर्ट और विस्तृत बिल की प्रतियां मांगने का अधिकार।"
+    }
+  },
+  {
+    "number": "03",
+    "title": {
+      "en": "Right to Emergency Care",
+      "mr": "आपत्कालीन उपचाराचा अधिकार",
+      "hi": "आपातकालीन देखभाल का अधिकार"
+    },
+    "description": {
+      "en": "Immediate stabilization and first-aid care in life-threatening emergencies without delay for advance payment.",
+      "mr": "जीवघेण्या आपत्कालीन परिस्थितीत आगाऊ पैशांची वाट न पाहता तात्काळ प्राथमिक व जीवनरक्षक उपचार मिळण्याचा अधिकार.",
+      "hi": "जीवन-संकट की स्थिति में अग्रिम भुगतान की प्रतीक्षा किए बिना तत्काल स्थिरीकरण और प्राथमिक उपचार का अधिकार।"
+    }
+  },
+  {
+    "number": "04",
+    "title": {
+      "en": "Right to Informed Consent",
+      "mr": "सूचित संमतीचा अधिकार",
+      "hi": "सूचित सहमति का अधिकार"
+    },
+    "description": {
+      "en": "No procedure, diagnostic test, or fee-bearing intervention is carried out without your prior written or verbal informed consent.",
+      "mr": "तुमच्या पूर्व लेखी किंवा तोंडी सूचित संमतीशिवाय कोणतीही प्रक्रिया, चाचणी किंवा शुल्क आकारले जाणारे उपचार केले जाणार नाहीत.",
+      "hi": "आपकी पूर्व लिखित या मौखिक सूचित सहमति के बिना कोई भी प्रक्रिया, जांच या शुल्क-आधारित उपचार नहीं किया जाएगा।"
+    }
+  },
+  {
+    "number": "05",
+    "title": {
+      "en": "Right to Confidentiality & Privacy",
+      "mr": "गोपनीयता व खाजगीपणाचा अधिकार",
+      "hi": "गोपनीयता और निजता का अधिकार"
+    },
+    "description": {
+      "en": "Strict privacy during physical examinations and complete confidentiality of your medical history and digital health records.",
+      "mr": "शारीरिक तपासणीदरम्यान पूर्ण खाजगीपणा आणि तुमच्या वैद्यकीय इतिहासाची व डिजिटल नोंदींची संपूर्ण गोपनीयता.",
+      "hi": "शारीरिक जांच के दौरान पूर्ण निजता तथा आपके मेडिकल इतिहास और डिजिटल रिकॉर्ड की पूर्ण गोपनीयता।"
+    }
+  },
+  {
+    "number": "06",
+    "title": {
+      "en": "Right to Second Opinion",
+      "mr": "दुसऱ्या वैद्यकीय सल्ल्याचा अधिकार",
+      "hi": "दूसरी चिकित्सा राय का अधिकार"
+    },
+    "description": {
+      "en": "Full freedom to seek an independent second opinion from another qualified practitioner with complete access to your records.",
+      "mr": "तुमच्या सर्व वैद्यकीय अहवालांसह इतर पात्र डॉक्टरांकडून स्वतंत्र दुसरा सल्ला घेण्याचे पूर्ण स्वातंत्र्य.",
+      "hi": "अपने सभी रिकॉर्ड के साथ किसी अन्य योग्य चिकित्सक से स्वतंत्र दूसरी राय लेने की पूरी स्वतंत्रता।"
+    }
+  },
+  {
+    "number": "07",
+    "title": {
+      "en": "Right to Transparency in Rates",
+      "mr": "दरांमधील पारदर्शकतेचा अधिकार",
+      "hi": "दरों में पारदर्शिता का अधिकार"
+    },
+    "description": {
+      "en": "Ask for published rates and an estimate of costs before a consultation or procedure.",
+      "mr": "तपासणी किंवा उपचारापूर्वी जाहीर दर आणि खर्चाचा अंदाज मागण्याचा अधिकार.",
+      "hi": "परामर्श या प्रक्रिया से पहले प्रकाशित दरें और खर्च का अनुमान मांगने का अधिकार।"
+    }
+  },
+  {
+    "number": "08",
+    "title": {
+      "en": "Right to Non-Discrimination",
+      "mr": "भेदभावरहित उपचाराचा अधिकार",
+      "hi": "गैर-भेदभाव का अधिकार"
+    },
+    "description": {
+      "en": "Dignified, respectful healthcare regardless of age, gender, religion, caste, language, disability, or socio-economic status.",
+      "mr": "वय, लिंग, धर्म, जात, भाषा, अपंगत्व किंवा आर्थिक स्थितीचा भेदभाव न करता सन्मानजनक आरोग्यसेवा मिळण्याचा अधिकार.",
+      "hi": "आयु, लिंग, धर्म, जाति, भाषा, दिव्यांगता या आर्थिक स्थिति के भेदभाव के बिना सम्मानजनक स्वास्थ्य सेवा का अधिकार।"
+    }
+  },
+  {
+    "number": "09",
+    "title": {
+      "en": "Right to Safety & Quality Care",
+      "mr": "सुरक्षित व दर्जेदार उपचाराचा अधिकार",
+      "hi": "सुरक्षा और गुणवत्तापूर्ण देखभाल का अधिकार"
+    },
+    "description": {
+      "en": "Receive care in a clean environment with appropriate safety and infection control measures.",
+      "mr": "स्वच्छ वातावरणात योग्य सुरक्षा आणि संसर्ग नियंत्रणासह उपचार मिळण्याचा अधिकार.",
+      "hi": "स्वच्छ वातावरण में उचित सुरक्षा और संक्रमण नियंत्रण के साथ देखभाल पाने का अधिकार।"
+    }
+  },
+  {
+    "number": "10",
+    "title": {
+      "en": "Right to Choose Alternatives",
+      "mr": "पर्यायी उपचार निवडण्याचा अधिकार",
+      "hi": "विकल्प चुनने का अधिकार"
+    },
+    "description": {
+      "en": "Freedom to choose generic medicines, diagnostic centres, or decline recommended non-emergency interventions after understanding risks.",
+      "mr": "धोके समजून घेतल्यानंतर जेनेरिक औषधे, निदान केंद्र निवडण्याचे किंवा अत्यावश्यक नसलेले उपचार नाकारण्याचे स्वातंत्र्य.",
+      "hi": "जोखिम समझने के बाद जेनेरिक दवाएं, जांच केंद्र चुनने या गैर-आपातकालीन उपचार अस्वीकार करने की स्वतंत्रता।"
+    }
+  },
+  {
+    "number": "11",
+    "title": {
+      "en": "Right to Grievance Redressal",
+      "mr": "तक्रार निवारणाचा अधिकार",
+      "hi": "शिकायत निवारण का अधिकार"
+    },
+    "description": {
+      "en": "Accessible, time-bound mechanism to voice feedback or grievances to the Clinic Grievance Officer with written resolution.",
+      "mr": "क्लिनिक तक्रार निवारण अधिकाऱ्यांकडे अभिप्राय किंवा तक्रार नोंदवण्याची आणि वेळेत लेखी उत्तर मिळण्याची सोय.",
+      "hi": "क्लिनिक शिकायत निवारण अधिकारी के समक्ष शिकायत दर्ज करने और समयबद्ध लिखित समाधान पाने का अधिकार।"
+    }
+  }
+]
