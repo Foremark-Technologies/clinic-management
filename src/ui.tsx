@@ -10,6 +10,7 @@ import {
   type InputHTMLAttributes,
 } from 'react';
 import { Activity, Printer, X } from 'lucide-react';
+import { clinicDisplayName, clinicWebsite } from './site';
 export type R = Record<string, any>;
 export const route = location.pathname.replace(/\/+$/, '') || '/';
 export const params = new URLSearchParams(location.search);
@@ -109,11 +110,11 @@ export function broadcast() {
 export function Brand() {
   const { clinic } = useClinic();
   return (
-    <a href="/" className="brand">
+    <a href={clinicWebsite} className="brand" aria-label="Carely Health Clinic website">
       <span className="mark">
         <Activity size={24} strokeWidth={2.6} />
       </span>
-      <span>{clinic.name}</span>
+      <span>{clinicDisplayName(clinic.name)}</span>
     </a>
   );
 }
@@ -155,7 +156,7 @@ export function Form({
           </button>
         )}
         <button className="primary" disabled={busy}>
-          {busy ? 'Saving…' : label}
+          {busy ? (label === 'Sign in' ? 'Signing in…' : 'Saving…') : label}
         </button>
       </div>
     </form>

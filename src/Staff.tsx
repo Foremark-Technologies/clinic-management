@@ -38,6 +38,7 @@ import {
 } from './ui';
 import { Visit, Documents } from './Documents';
 import { Complaints, SettingsPage, Services } from './Management';
+import { clinicWebsite } from './site';
 const tools = [
   ['', 'Overview', LayoutDashboard, true],
   ['appointments', 'Appointments', CalendarDays, false],
@@ -108,7 +109,7 @@ export default function Staff() {
             {when(clinic.today, false)}
           </div>
           <span>Demo workspace</span>
-          <a href="/" target="_blank" rel="noreferrer">
+          <a href={clinicWebsite} target="_blank" rel="noreferrer">
             Clinic site <ArrowUpRight size={15} />
           </a>
         </header>

@@ -754,6 +754,21 @@ footer {
 .signin button {
   min-height: 46px;
 }
+.passwordField {
+  position: relative;
+}
+.passwordField input {
+  padding-right: 48px;
+}
+.signin .passwordField button {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 36px;
+  min-height: 36px;
+  border: none;
+  color: var(--muted);
+}
 .signin > img {
   position: sticky;
   top: 0;

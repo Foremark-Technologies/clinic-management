@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, Phone, MapPin, Clock3, ShieldCheck, LockKeyhole } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Phone, MapPin, Clock3, ShieldCheck, LockKeyhole, Eye, EyeOff } from 'lucide-react';
+import { clinicDisplayName, clinicWebsite, localWorkspace } from './site';
 import {
   api,
   Brand,
@@ -27,7 +28,10 @@ export default function Clinic() {
   const auth = useLoad(route.startsWith('/admin') || route === '/login' ? 'auth/session' : '');
   const user = auth.data?.user;
   useEffect(() => {
-    if (profile.data) document.title = profile.data.clinic.name;
+    if (profile.data) {
+      const name = clinicDisplayName(profile.data.clinic.name);
+      document.title = route === '/login' ? `Staff sign in · ${name}` : name;
+    }
     if (!auth.data) return;
     if (!user && route.startsWith('/admin')) location.replace('/login');
     if (user && (route === '/login' || (route === '/admin' && user.role === 'reception')))
@@ -50,32 +54,40 @@ export default function Clinic() {
   );
 }
 function Login() {
+  const [visible, setVisible] = useState(false);
   return (
     <main className="signin">
       <div>
         <Brand />
         <div>
           <h1>Staff sign in</h1>
-          <p>Use your clinic account to open the workspace.</p>
+          <p>
+            {localWorkspace
+              ? 'Local demo · Use the credentials from Clinic.cmd.'
+              : 'Use your hosted staff account. Local demo passwords are separate.'}
+          </p>
           <Form
             label="Sign in"
             save={async (data) => {
-              const s = await api('auth/login', data);
+              await api('auth/login', data);
+              const s = await api('auth/session');
+              if (!s.user) throw new Error('Your browser did not keep the session. Allow cookies for this site and try again.');
               location.replace(s.user.role === 'owner' ? '/admin' : '/admin/appointments');
             }}
           >
             <Field label="Login ID" name="login_id" autoComplete="username" autoCapitalize="none" />
-            <Field
-              label="Password"
-              name="password"
-              type="password"
-              maxLength={128}
-              autoComplete="current-password"
-            />
+            <div className="passwordField">
+              <Field label="Password" name="password" type={visible ? 'text' : 'password'}
+                maxLength={128} autoComplete="current-password" autoCapitalize="none" spellCheck={false} />
+              <button type="button" className="icon" aria-label={visible ? 'Hide password' : 'Show password'}
+                onClick={() => setVisible(!visible)}>
+                {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </Form>
         </div>
-        <a href="/">
-          <ArrowLeft size={16} /> Clinic home
+        <a href={clinicWebsite}>
+          <ArrowLeft size={16} /> Back to Carely
         </a>
       </div>
       <img src="/images/reception.jpg" alt="Clinic reception" />
@@ -98,7 +110,7 @@ function Public() {
           <Brand />
           <div className="links">
             {pages.map(([url, label]) => (
-              <a className={route === url ? 'current' : ''} key={url} href={url}>
+              <a className={route === url ? 'current' : ''} key={url} href={new URL(url, clinicWebsite).href}>
                 {label}
               </a>
             ))}
@@ -118,7 +130,7 @@ function Public() {
         ) : (
           <div className="panel">
             <h1>Page unavailable</h1>
-            <a href="/">Go to clinic home</a>
+            <a href={clinicWebsite}>Go to clinic home</a>
           </div>
         )}
       </main>
