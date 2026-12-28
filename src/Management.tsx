@@ -58,20 +58,45 @@ export function Services() {
     timers.current[kind] = window.setTimeout(async () => {
       setTranslating(true);
       try {
-        const res = await api<Record<Lang, string>>('admin/translate', {
-          source: lang,
-          text: trimmed,
-        });
+        let res: Partial<Record<Lang, string>> = {};
+        try {
+          res = await api<Record<Lang, string>>('admin/translate', {
+            source: lang,
+            text: trimmed,
+          });
+        } catch {
+          res = {};
+        }
+        const missing = langs.filter((l) => l !== lang && !res[l]);
+        if (missing.length > 0) {
+          await Promise.all(
+            missing.map(async (tl) => {
+              try {
+                const r = await fetch(
+                  `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${lang}&tl=${tl}&dt=t&q=${encodeURIComponent(trimmed)}`,
+                );
+                if (!r.ok) return;
+                const d = (await r.json()) as unknown[];
+                const segs = Array.isArray(d[0]) ? (d[0] as unknown[][]) : [];
+                const txt = segs
+                  .map((s) => (typeof s[0] === 'string' ? s[0] : ''))
+                  .join('')
+                  .trim();
+                if (txt) res[tl] = txt;
+              } catch {
+                // Ignore browser fallback error
+              }
+            }),
+          );
+        }
         if (seq.current[kind] !== id) return;
         setCopy((prev) => {
           const next = { ...prev };
           for (const l of langs) {
-            if (l !== lang && res[l]) next[`${kind}_${l}`] = res[l];
+            if (l !== lang && res[l]) next[`${kind}_${l}`] = res[l]!;
           }
           return next;
         });
-      } catch {
-        // Keep manual entry if translation is unavailable
       } finally {
         if (seq.current[kind] === id) setTranslating(false);
       }
