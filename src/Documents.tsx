@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { navigate } from './navigation';
 import { Plus, Trash2 } from 'lucide-react';
 import {
   api,
@@ -8,10 +9,8 @@ import {
   Form,
   Grid,
   Modal,
-  params,
   PatientSelect,
   Print,
-  route,
   Status,
   Table,
   useClinic,
@@ -22,6 +21,7 @@ import {
 const modes = ['UPI', 'Cash', 'Card'];
 export function Documents({ billing }: { billing: boolean }) {
   const { owner } = useClinic();
+  const params = new URLSearchParams(location.search);
   const path = 'admin/' + (billing ? 'invoices' : 'estimates');
   const { data = [], loading, reload } = useLoad<R[]>(path, true);
   const [adding, set] = useState(params.has('patient'));
@@ -43,7 +43,7 @@ export function Documents({ billing }: { billing: boolean }) {
     return (
       <>
         <div className="bar no-print">
-          <a href={route}>‹ All {label}s</a>
+          <a href={location.pathname}>‹ All {label}s</a>
           <div className="tools">
             {row.status === 'Due' && (
               <button className="primary" onClick={() => show('Record payment')}>
@@ -208,15 +208,8 @@ export function Documents({ billing }: { billing: boolean }) {
               <b>{cash(r.total_inr)}</b>
             </td>
             <td>
-              {billing ? (
-                <>
-                  <Status s={r.status} /> {r.payment_mode}
-                </>
-              ) : r.consented_at ? (
-                'Signed'
-              ) : (
-                'Pending'
-              )}
+              <Status s={billing ? r.status : r.consented_at ? 'Signed' : 'Pending'} />
+              {billing && r.payment_mode && <span className="paymentMethod">{r.payment_mode}</span>}
             </td>
             <td>
               <a href={'?id=' + r.id}>View & print</a>
@@ -228,6 +221,7 @@ export function Documents({ billing }: { billing: boolean }) {
   );
 }
 function Composer({ billing, close }: { billing: boolean; close: () => void }) {
+  const params = new URLSearchParams(location.search);
   const { data, loading } = useLoad('public/rates');
   const [items, update] = useState<R[]>([]),
     [misc, setMisc] = useState(''),
@@ -250,7 +244,7 @@ function Composer({ billing, close }: { billing: boolean; close: () => void }) {
               discount_inr: discount || 0,
               items: items.map((r) => ({ service_id: r.id, qty: r.qty, rate_inr: r.rate_inr })),
             });
-            location.assign(route + '?id=' + result.id);
+            navigate('/admin/' + (billing ? 'billing' : 'estimates') + '?id=' + result.id);
           }}
         >
           <PatientSelect initial={Number(params.get('patient'))} />
@@ -350,7 +344,7 @@ const vitals = [
   ['weight', 'Weight (kg)'],
 ];
 export function Visit() {
-  const key = route.split('/').pop();
+  const key = location.pathname.split('/').filter(Boolean).pop();
   const { data, loading, reload } = useLoad('admin/visits/' + key);
   const [view, set] = useState('Edit note');
   const [size, paper] = useState('A4');

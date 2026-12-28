@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
   Users,
@@ -17,6 +17,7 @@ import {
   Stethoscope,
   ChevronRight,
   Clock3,
+  Search,
 } from 'lucide-react';
 import {
   api,
@@ -26,9 +27,7 @@ import {
   Form,
   Grid,
   Modal,
-  params,
   PatientSelect,
-  route,
   Status,
   Table,
   useClinic,
@@ -38,7 +37,8 @@ import {
 } from './ui';
 import { Visit, Documents } from './Documents';
 import { Complaints, SettingsPage, Services } from './Management';
-import { clinicWebsite } from './site';
+import { clinicDisplayName, clinicWebsite } from './site';
+import { followStaffLink, navigate, useStaffPath } from './navigation';
 const tools = [
   ['', 'Overview', LayoutDashboard, true],
   ['appointments', 'Appointments', CalendarDays, false],
@@ -55,10 +55,34 @@ function url(key: string) {
 export default function Staff() {
   const { owner, user, clinic } = useClinic();
   const [open, menu] = useState(false);
-  const key = route.split('/')[2] || '';
+  const path = useStaffPath();
+  const key = path.split('?')[0].split('/')[2] || '';
+  const heading = useRef<HTMLHeadingElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const item = tools.find((i) => i[0] === key);
   const allowed = owner || (item && !item[3]);
   const [newPatient, create] = useState(false);
+  const title = item?.[1] || (key === 'visits' ? 'Visit note' : 'Page unavailable');
+  useLayoutEffect(() => {
+    menu(false);
+    create(false);
+    window.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, [path]);
+  useEffect(() => {
+    document.title = title + ' · ' + clinicDisplayName(clinic.name);
+  }, [title, clinic.name]);
+  useEffect(() => {
+    if (!open) return;
+    function closeMenu(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        menu(false);
+        menuButton.current?.focus();
+      }
+    }
+    window.addEventListener('keydown', closeMenu);
+    return () => window.removeEventListener('keydown', closeMenu);
+  }, [open]);
   useEffect(() => {
     const refresh = (e: PageTransitionEvent) => {
       if (e.persisted) location.reload();
@@ -67,14 +91,15 @@ export default function Staff() {
     return () => window.removeEventListener('pageshow', refresh);
   }, []);
   return (
-    <div className="shell">
-      <aside className={open ? 'open' : ''}>
+    <div className="shell" onClick={followStaffLink}>
+      {open && <button className="drawerShade no-print" aria-label="Close menu" onClick={() => menu(false)} />}
+      <aside id="staff-menu" className={open ? 'open' : ''}>
         <Brand />
-        <nav>
+        <nav aria-label="Workspace" onClick={() => menu(false)}>
           {tools
             .filter((i) => owner || !i[3])
             .map(([k, title, Icon]) => (
-              <a key={k} href={url(k)} className={k === key ? 'current' : ''}>
+              <a key={k} href={url(k)} aria-current={k === key ? 'page' : undefined} className={k === key ? 'current' : ''}>
                 <Icon size={18} />
                 {title}
               </a>
@@ -101,7 +126,7 @@ export default function Staff() {
       </aside>
       <main className="workspace">
         <header className="top no-print">
-          <button className="mobile icon" aria-label="Menu" onClick={() => menu(!open)}>
+          <button ref={menuButton} className="mobile icon" aria-label="Menu" aria-controls="staff-menu" aria-expanded={open} onClick={() => menu(!open)}>
             <Menu size={20} />
           </button>
           <div className="line">
@@ -113,9 +138,9 @@ export default function Staff() {
             Clinic site <ArrowUpRight size={15} />
           </a>
         </header>
-        <div className="body">
+        <div className="body" key={path}>
           <div className="bar title no-print">
-            <h1>{item?.[1] || 'Visit note'}</h1>
+            <h1 ref={heading} tabIndex={-1}>{title}</h1>
             {['', 'appointments', 'patients'].includes(key) && (
               <div className="tools">
                 <button onClick={() => create(true)} className={key === 'patients' ? 'primary' : ''}>
@@ -211,18 +236,24 @@ function Overview() {
 }
 function Queue({ compact = false }: { compact?: boolean }) {
   const { clinic, doctors, owner } = useClinic();
+  const params = new URLSearchParams(location.search);
   const [day, date] = useState(params.get('date') || clinic.today);
+  const [query, search] = useState('');
   const [doctor, setDoctor] = useState(''),
     [status, setStatus] = useState(''),
-    [adding, set] = useState(params.has('new'));
+    adding = params.has('new');
   const {
     data = [],
     loading,
     reload,
   } = useLoad<R[]>('admin/appointments?date=' + encodeURIComponent(day), true);
-  const rows = data.filter(
-    (r) => (!doctor || r.doctor_id === +doctor) && (!status || r.status === status),
-  );
+  const needle = query.trim().toLowerCase();
+  const rows = data.filter((r) => {
+    if ((doctor && r.doctor_id !== +doctor) || (status && r.status !== status)) return false;
+    if (needle.startsWith('#')) return Number(needle.slice(1)) === Number(r.token_no);
+    return !needle || [r.name, r.patient_code, r.phone, r.token_no]
+      .some((value) => String(value).toLowerCase().includes(needle));
+  });
   const [err, fail] = useState(''),
     [cancel, ask] = useState<R>();
   const next: R = { Booked: 'Waiting', Waiting: 'In Consultation', 'In Consultation': 'Completed' };
@@ -236,19 +267,25 @@ function Queue({ compact = false }: { compact?: boolean }) {
     }
   }
   return (
-    <section className="panel flush">
+    <section className="panel flush queuePanel">
       <div className="bar pad">
         <h2 className="line">
           <Clock3 size={20} />
           {day === clinic.today ? 'Today’s queue' : 'Token queue'}{' '}
-          <span className="count">{rows.length}</span>
+          <span className="count" aria-live="polite">({loading ? '…' : rows.length})</span>
         </h2>
         {compact ? (
           <a href={url('appointments')}>
             Full queue <ChevronRight size={15} />
           </a>
         ) : (
-          <div className="tools">
+          <div className="tools queueFilters">
+            <label className="queueSearch">
+              <Search size={16} aria-hidden />
+              <input type="search" aria-label="Search queue by name, patient code, phone or token"
+                placeholder="Patient, phone or #token" autoComplete="off"
+                value={query} onChange={(e) => search(e.target.value)} />
+            </label>
             <input
               aria-label="Queue date"
               type="date"
@@ -280,13 +317,19 @@ function Queue({ compact = false }: { compact?: boolean }) {
           </div>
         )}
       </div>
+      {!compact && (query || doctor || status) && (
+        <button type="button" className="plain queueReset"
+          onClick={() => { search(''); setDoctor(''); setStatus(''); }}>
+          Clear filters
+        </button>
+      )}
       {adding && (
-        <Modal title="Assign a token" close={() => set(false)}>
+        <Modal title="Assign a token" close={() => navigate('/admin/appointments?date=' + encodeURIComponent(day), true)}>
           <Form
             label="Assign token"
             save={async (b) => {
               await api('admin/appointments', b);
-              location.replace('/admin/appointments?date=' + b.visit_date);
+              navigate('/admin/appointments?date=' + encodeURIComponent(b.visit_date), true);
             }}
           >
             <PatientSelect initial={Number(params.get('patient'))} />
@@ -330,7 +373,7 @@ function Queue({ compact = false }: { compact?: boolean }) {
           {rows.map((r) => (
             <tr key={r.id}>
               <td>
-                <span className="token">#{String(r.token_no).padStart(2, '0')}</span>
+                <span className="token"><span>#</span>{String(r.token_no).padStart(2, '0')}</span>
               </td>
               <td>
                 <a href={'/admin/patients?id=' + r.patient_id}>{r.name}</a>
@@ -399,7 +442,8 @@ function PatientForm({ row = {}, close }: { row?: R; close: () => void }) {
         label={row.id ? 'Save changes' : 'Register patient'}
         save={async (data) => {
           const p = await api('admin/patients', { ...data, id: row.id }, row.id ? 'PATCH' : 'POST');
-          location.assign('/admin/patients?id=' + p.id);
+          if (row.id) close();
+          else navigate('/admin/patients?id=' + p.id);
         }}
       >
         <Grid>
@@ -424,10 +468,10 @@ function PatientForm({ row = {}, close }: { row?: R; close: () => void }) {
 function Patients() {
   const [q, search] = useState(''),
     [edit, set] = useState(false);
-  const { data = [], loading } = useLoad<R[]>('admin/patients', true);
+  const selected = new URLSearchParams(location.search).get('id');
+  const { data = [], loading } = useLoad<R[]>(selected ? '' : 'admin/patients', true);
   const { owner } = useClinic();
-  const selected = params.get('id');
-  const details = useLoad(selected ? 'admin/patients/' + selected : '');
+  const details = useLoad(selected ? 'admin/patients/' + encodeURIComponent(selected) : '', true);
   const p = details.data?.patient;
   const list = data.filter((r) =>
     [r.name, r.phone, r.patient_code].join(' ').toLowerCase().includes(q.trim().toLowerCase()),

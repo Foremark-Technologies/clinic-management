@@ -97,7 +97,7 @@ export function Services() {
                 <td>{r.name}</td>
                 <td>{r.old_rate == null ? 'New' : cash(r.old_rate)}</td>
                 <td>{cash(r.new_rate)}</td>
-                <td>{r.is_active ? 'Published' : 'Inactive'}</td>
+                <td><Status s={r.is_active ? 'Published' : 'Inactive'} /></td>
               </tr>
             ))}
           </Table>
@@ -331,7 +331,7 @@ export function SettingsPage() {
                 <td>{d.name}</td>
                 <td>{d.login_id}</td>
                 <td>{d.role}</td>
-                <td>{d.is_active ? 'Active' : 'Inactive'}</td>
+                <td><Status s={d.is_active ? 'Active' : 'Inactive'} /></td>
                 <td>
                   {d.id === user.id ? (
                     'You'

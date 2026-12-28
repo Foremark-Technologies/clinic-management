@@ -389,62 +389,66 @@ td .tools {
 td .plain.no-print {
   display: block;
 }
-.tag,
-.count,
-.token {
+.recordStatus {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  border-radius: 20px;
-  background: #e9f1fb;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 570;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 530;
+  line-height: 1.5;
   white-space: nowrap;
-  color: #325f9b;
+  vertical-align: middle;
+  color: var(--ink);
 }
-.tag:before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
+.recordStatus svg {
+  color: var(--muted);
 }
-.Completed,
-.Paid,
-.Active,
-.Resolved {
-  background: #def5ea;
-  color: #106a4e;
+.recordStatus:is([data-status="Completed"], [data-status="Paid"], [data-status="Resolved"],
+  [data-status="Active"], [data-status="Published"], [data-status="Signed"]) svg {
+  color: var(--teal);
 }
-.Waiting,
-.Due,
-.Open {
-  background: #fff1d7;
-  color: #915415;
+.recordStatus:is([data-status="Waiting"], [data-status="Due"], [data-status="Open"],
+  [data-status="Pending"]) svg {
+  color: #a26018;
 }
-.InConsultation,
-.InProgress {
-  background: #eae7fc;
-  color: #6250ad;
+.recordStatus:is([data-status="In Consultation"], [data-status="In Progress"]) {
+  color: var(--teal);
+  font-weight: 620;
 }
-.Cancelled,
-.Void,
-.Inactive {
-  background: #fceae8;
+.recordStatus:is([data-status="In Consultation"], [data-status="In Progress"]) svg {
+  color: currentColor;
+}
+.recordStatus:is([data-status="Cancelled"], [data-status="Void"]) svg {
   color: #a44332;
 }
-.token {
-  font-size: 15px;
-  border-radius: 7px;
-  background: #edf4f5;
-  color: #29505f;
-  font-weight: 680;
+.recordStatus:is([data-status="Inactive"], [data-status="Cancelled"], [data-status="Void"]) {
+  color: var(--muted);
 }
-.count {
-  background: var(--wash);
+.paymentMethod {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+  vertical-align: middle;
+}
+.token {
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: .01em;
+}
+.token span {
   color: var(--muted);
   font-size: 13px;
+  font-weight: 450;
+  margin-right: 1px;
+}
+.count {
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 15px;
+  letter-spacing: normal;
 }
 .item {
   display: grid;
@@ -677,7 +681,9 @@ aside nav a[href='/admin/rates'] {
   padding-right: 0;
 }
 .hero .tag {
-  background: #fff;
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 600;
   color: #106a55;
 }
 .hero h1 {
@@ -1019,6 +1025,141 @@ td {
   size: A5;
   margin: 10mm;
 }
+.queueSearch {
+  flex: 1 1 188px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 10px;
+  color: var(--muted);
+}
+.queueSearch:focus-within {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 2px #086b6320;
+}
+.queueSearch input {
+  outline: none;
+  padding: 0;
+  min-width: 0;
+  border: none;
+}
+.queueSearch svg {
+  flex-shrink: 0;
+}
+.queueFilters {
+  flex: 1 1 620px;
+  max-width: 735px;
+}
+.queueFilters select, .queueFilters input {
+  font-size: 13px;
+}
+.queueFilters > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.queueReset {
+  margin: 0 24px 14px;
+}
+@media screen and (max-width: 780px) {
+  .queueFilters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .queueFilters > label, .queueFilters > input {
+    grid-column: 1 / -1;
+  }
+  .workspace .queuePanel table {
+    min-width: 0;
+    display: block;
+  }
+  .queuePanel thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .queuePanel tbody {
+    display: block;
+  }
+  .queuePanel tbody tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 12px;
+    padding: 15px 18px;
+    border-top: 1px solid var(--line);
+    align-items: start;
+  }
+  .queuePanel tbody td {
+    padding: 0;
+    border: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .queuePanel td:first-child { grid-row: span 3; }
+  .queuePanel td:nth-child(3) { color: var(--muted); }
+  .queuePanel td:nth-child(n+5) { grid-column: 1 / -1; }
+  .queuePanel td:nth-child(n+5):empty { display: none; }
+  .queuePanel td:nth-child(n+5) .tools { gap: 15px; }
+  .queuePanel td.empty { grid-column: 1 / -1; }
+  .queuePanel td:nth-child(n+5) a { min-height: 34px; }
+}
+
+.title h1:focus {
+  outline: none;
+}
+.requestProgress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 74px;
+  padding: 18px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.requestProgress::before {
+  content: '';
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--line);
+  border-top-color: var(--teal);
+  border-radius: 50%;
+}
+.drawerShade {
+  display: none;
+}
+@media (max-width: 990px) {
+  button.drawerShade {
+    display: block;
+    position: fixed;
+    inset: 60px 0 0;
+    background: #102e4659;
+    z-index: 2;
+    border: 0;
+    border-radius: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .requestProgress {
+    animation: revealRequest 120ms 120ms backwards;
+  }
+  .requestProgress::before {
+    animation: progressSpin .75s linear infinite;
+  }
+  aside nav a {
+    transition: background-color 100ms, color 100ms;
+  }
+}
+@keyframes progressSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes revealRequest {
+  from { opacity: 0; }
+}
+
 @media print {
   :root,
   body {
@@ -1097,7 +1238,8 @@ td {
   .wall th:last-child {
     width: 13%;
   }
-  .tag,
+  .recordStatus svg { display: none; }
+  .recordStatus[data-status],
   .plain,
   small,
   td button {

@@ -28,7 +28,7 @@ export default function Clinic() {
   const auth = useLoad(route.startsWith('/admin') || route === '/login' ? 'auth/session' : '');
   const user = auth.data?.user;
   useEffect(() => {
-    if (profile.data) {
+    if (profile.data && !route.startsWith('/admin')) {
       const name = clinicDisplayName(profile.data.clinic.name);
       document.title = route === '/login' ? `Staff sign in · ${name}` : name;
     }

@@ -9,11 +9,13 @@ import {
   type FormEvent,
   type InputHTMLAttributes,
 } from 'react';
-import { Activity, Printer, X } from 'lucide-react';
+import {
+  Activity, Ban, CalendarDays, Check, Clock3, Inbox, Minus, PenLine,
+  Printer, Stethoscope, X, type LucideIcon,
+} from 'lucide-react';
 import { clinicDisplayName, clinicWebsite } from './site';
 export type R = Record<string, any>;
 export const route = location.pathname.replace(/\/+$/, '') || '/';
-export const params = new URLSearchParams(location.search);
 export const categories = ['Consultation', 'Diagnostics / Lab', 'Procedures', 'Day-Care / Bed'];
 export const context = createContext<{
   clinic: R;
@@ -41,9 +43,10 @@ export const when = (s: string, time = true) =>
       })
     : '—';
 let csrf = '';
-export async function api<T = R>(path: string, body?: R, method = body ? 'POST' : 'GET'): Promise<T> {
+export async function api<T = R>(path: string, body?: R, method = body ? 'POST' : 'GET', signal?: AbortSignal): Promise<T> {
   const resp = await fetch('/api/' + path, {
     method,
+    signal,
     headers: body ? { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -60,15 +63,21 @@ export function useLoad<T = R>(path: string, live = false) {
   useEffect(() => {
     if (!path) return;
     let active = true;
-    const refresh = () =>
-      api<T>(path)
-        .then((data) => {
-          if (active) set({ url: path, data });
-        })
-        .catch((e) => {
-          if (active) set({ url: path, error: e.message });
-        });
-    refresh();
+    let request: AbortController | undefined;
+    async function refresh() {
+      if (!active) return;
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const data = await api<T>(path, undefined, 'GET', controller.signal);
+        if (!controller.signal.aborted) set({ url: path, data });
+      } catch (e) {
+        if (!controller.signal.aborted) set({ url: path, error: (e as Error).message });
+      }
+    }
+    // A transient mount can disappear before the browser sends the request.
+    queueMicrotask(refresh);
     const onFocus = () => {
       if (document.visibilityState === 'visible') refresh();
     };
@@ -78,6 +87,7 @@ export function useLoad<T = R>(path: string, live = false) {
     if (channel) channel.onmessage = refresh;
     return () => {
       active = false;
+      request?.abort();
       clearInterval(timer);
       channel?.close();
       window.removeEventListener('focus', onFocus);
@@ -87,15 +97,15 @@ export function useLoad<T = R>(path: string, live = false) {
   return {
     data,
     reload,
-    loading: !data ? (
+    loading: path && !data ? (
       error ? (
         <div role="alert">
           {error} <button onClick={reload}>Retry</button>
         </div>
       ) : (
-        <p className="muted" role="status">
-          Loading…
-        </p>
+        <div className="requestProgress" role="status">
+          <span>Loading…</span>
+        </div>
       )
     ) : null,
   };
@@ -257,8 +267,33 @@ export function DocumentHead({ title }: { title: string }) {
     </header>
   );
 }
+const statusIcons: Partial<Record<string, LucideIcon>> = {
+  Booked: CalendarDays,
+  Waiting: Clock3,
+  'In Consultation': Stethoscope,
+  Completed: Check,
+  Cancelled: Ban,
+  Paid: Check,
+  Due: Clock3,
+  Void: Ban,
+  Open: Inbox,
+  'In Progress': Clock3,
+  Resolved: Check,
+  Active: Check,
+  Inactive: Minus,
+  Published: Check,
+  Signed: PenLine,
+  Pending: Clock3,
+};
+
 export function Status({ s }: { s: string }) {
-  return <span className={'tag ' + s.replace(/ /g, '')}>{s}</span>;
+  const Icon = statusIcons[s];
+  return (
+    <span className="recordStatus" data-status={s}>
+      {Icon && <Icon aria-hidden="true" size={15} strokeWidth={Icon === Check ? 2.5 : 1.8} />}
+      {s === 'In Consultation' ? 'In consultation' : s === 'In Progress' ? 'In progress' : s}
+    </span>
+  );
 }
 export function Table({
   headers,
