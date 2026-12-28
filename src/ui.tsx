@@ -331,38 +331,27 @@ export function Table({
 }
 export function PatientSelect({ initial }: { initial?: number }) {
   const { data = [], loading } = useLoad<R[]>('admin/patients');
-  const [q, search] = useState(''),
-    [selected, set] = useState(initial || '');
+  const [q, search] = useState('');
+  const [selected, set] = useState(initial ? String(initial) : '');
+  const [showMore, setShowMore] = useState(false);
   if (loading) return loading;
+  const filtered = data.filter((p) =>
+    [p.name, p.phone, p.patient_code].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
+  );
   return (
-    <div className="split">
-      <label>
-        Find patient
-        <input
-          type="search"
-          placeholder="Name, phone or patient code"
-          value={q}
-          onChange={(e) => {
-            search(e.target.value);
-            set('');
-          }}
-        />
-      </label>
-      <label>
-        Patient
-        <select name="patient_id" required value={selected} onChange={(e) => set(e.target.value)}>
-          <option value="">Select a patient</option>
-          {data
-            .filter((p) =>
-              [p.name, p.phone, p.patient_code].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
-            )
-            .map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.patient_code}
-              </option>
-            ))}
-        </select>
-      </label>
+    <div className="billing-patient-picker">
+      <div className="billing-patient-fields">
+        <label>Find patient<input type="search" placeholder="Name, phone or patient ID" value={q} onChange={(e) => {search(e.target.value); set('')}} /></label>
+        <label>Select patient<select name="patient_id" required value={selected} onChange={(e) => set(e.target.value)}><option value="">Choose patient</option>{filtered.map(p => <option key={p.id} value={p.id}>{p.name} · {p.patient_code}</option>)}</select></label>
+      </div>
+      <div className="billing-recent" role="region" aria-label="Recent patients">
+        <div className="billing-recent-header"><div><strong>Recent patients</strong><small>Select a patient, or use the search.</small></div></div>
+        <div className="billing-recent-list">{data.slice(0, showMore ? 8 : 3).map(p => <button type="button" key={p.id} aria-pressed={selected === String(p.id)} className={'billing-recent-patient' + (selected === String(p.id) ? ' selected' : '')} onClick={() => {search(''); set(String(p.id))}}>
+          <span className="billing-recent-person"><strong>{p.name}</strong><small>{p.phone} · {p.patient_code}</small></span>
+          <span className="billing-recent-meta">{selected === String(p.id) ? 'Selected' : p.last_visit ? when(p.last_visit,false) : 'No visits'}</span>
+        </button>)}{!data.length && <p>No recent patients yet.</p>}</div>
+        {data.length > 3 && <button type="button" className="billing-recent-toggle" onClick={() => setShowMore(!showMore)}>{showMore ? 'Show fewer' : 'Show more recent patients'}</button>}
+      </div>
     </div>
   );
 }

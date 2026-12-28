@@ -51,7 +51,7 @@ export class BillingService {
         (
           await this.c.env.db.query(
             `UPDATE invoices SET status='Void',void_reason=$2,voided_by=$3,voided_at=now()
-    WHERE id=$1 AND status<>'Void' RETURNING *`,
+    WHERE id=$1 AND status='Due' RETURNING *`,
             [id(b.id), str(b.void_reason, 500), this.c.var.user.id],
           )
         )[0],

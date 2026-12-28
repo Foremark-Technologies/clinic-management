@@ -3,12 +3,22 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["es2023", "DOM", "DOM.Iterable"],
+    "lib": [
+      "es2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "allowImportingTsExtensions": true
   },
-  "include": ["api", "functions", "scripts", "tests"]
+  "include": [
+    "api",
+    "functions",
+    "scripts"
+  ]
 }

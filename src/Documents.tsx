@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { navigate } from './navigation';
-import { Plus, Trash2 } from 'lucide-react';
+import { Download, Plus, Trash2 } from 'lucide-react';
+import { downloadBillPdf } from './billPdf';
 import {
   api,
   cash,
@@ -20,7 +21,9 @@ import {
 } from './ui';
 const modes = ['UPI', 'Cash', 'Card'];
 export function Documents({ billing }: { billing: boolean }) {
-  const { owner } = useClinic();
+  const { owner, clinic } = useClinic();
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState('');
   const params = new URLSearchParams(location.search);
   const path = 'admin/' + (billing ? 'invoices' : 'estimates');
   const { data = [], loading, reload } = useLoad<R[]>(path, true);
@@ -50,7 +53,7 @@ export function Documents({ billing }: { billing: boolean }) {
                 Record payment
               </button>
             )}
-            {billing && owner && row.status !== 'Void' && (
+            {billing && owner && row.status === 'Due' && (
               <button className="danger" onClick={() => show('Void invoice')}>
                 Void invoice
               </button>
@@ -58,7 +61,8 @@ export function Documents({ billing }: { billing: boolean }) {
             {!billing && !row.consented_at && (
               <button onClick={() => show('Record signed consent')}>Record signed consent</button>
             )}
-            <Print />
+            {billing && <button disabled={pdfBusy} onClick={async () => {setPdfBusy(true);setPdfError('');try{await downloadBillPdf(row,clinic)}catch(e){setPdfError((e as Error).message)}finally{setPdfBusy(false)}}}><Download size={16} /> {pdfBusy ? 'Preparing PDF…' : 'Download PDF'}</button>}
+            <Print label="Print" />
           </div>
         </div>
         {action && (
@@ -90,20 +94,14 @@ export function Documents({ billing }: { billing: boolean }) {
             </Form>
           </Modal>
         )}
-        <article className="panel paper">
+        {pdfError && <p role="alert">{pdfError}</p>}
+        <article className="panel paper invoice-paper">
           <DocumentHead title={billing ? 'Itemised bill' : 'Written estimate'} />
-          <div className="bar">
-            <div>
-              <h2>{row.invoice_no || row.estimate_no}</h2>
-              <p>
-                {row.name} · {row.patient_code} · {row.phone}
-              </p>
-            </div>
-            <div>
-              {when(row.created_at)} {billing && <Status s={row.status} />}
-            </div>
+          <div className="invoice-meta">
+            <div><small>PATIENT</small><h2>{row.name}</h2><p>Patient ID: {row.patient_code}<br />Phone: {row.phone}</p></div>
+            <div><small>INVOICE DETAILS</small><h2>{row.invoice_no || row.estimate_no}</h2><p>Issued: {when(row.created_at)}</p>{billing && <Status s={row.status} />}</div>
           </div>
-          <Table headers={['Service', 'Qty', 'Rate', 'Amount']}>
+          <Table headers={['Service / item', 'Qty', 'Rate', 'Amount']}>
             {row.items_json.map((s: R) => (
               <tr key={s.service_id}>
                 <td>{s.name}</td>
@@ -112,6 +110,7 @@ export function Documents({ billing }: { billing: boolean }) {
                 <td>{cash(s.qty * s.rate_inr)}</td>
               </tr>
             ))}
+            <tr><td colSpan={3}>Services subtotal</td><td>{cash(row.items_json.reduce((n: number, item: R) => n + Number(item.rate_inr) * Number(item.qty), 0))}</td></tr>
             {Number(row.misc_amount) > 0 && (
               <tr>
                 <td colSpan={3}>Consumables · {row.misc_note}</td>
@@ -134,13 +133,7 @@ export function Documents({ billing }: { billing: boolean }) {
             </tr>
           </Table>
           {billing ? (
-            <p>
-              {row.status === 'Void'
-                ? 'Voided · ' + row.void_reason
-                : row.status === 'Due'
-                  ? 'Payment outstanding'
-                  : 'Received by ' + row.payment_mode + ' · ' + when(row.paid_at)}
-            </p>
+            <div className="invoice-payment"><strong>Payment details</strong><p>{row.status === 'Void' ? 'VOID — Not payable · Reason: ' + row.void_reason : row.status === 'Due' ? 'Outstanding: ' + cash(row.total_inr) : 'Paid: ' + cash(row.total_inr) + ' via ' + row.payment_mode + ' · ' + when(row.paid_at)}</p><small>Demonstration only — not a valid financial document.</small></div>
           ) : (
             <>
               <p>
@@ -212,7 +205,7 @@ export function Documents({ billing }: { billing: boolean }) {
               {billing && r.payment_mode && <span className="paymentMethod">{r.payment_mode}</span>}
             </td>
             <td>
-              <a href={'?id=' + r.id}>View & print</a>
+              <a href={'?id=' + r.id}>View bill</a>
             </td>
           </tr>
         ))}
@@ -247,89 +240,35 @@ function Composer({ billing, close }: { billing: boolean; close: () => void }) {
             navigate('/admin/' + (billing ? 'billing' : 'estimates') + '?id=' + result.id);
           }}
         >
+          <div className="billing-compose-layout">
           <PatientSelect initial={Number(params.get('patient'))} />
+          <div className="billing-compose-fields">
           <label>
             Add service
-            <select
-              value=""
-              onChange={(e) =>
-                update([...items, { ...data!.rates.find((s: R) => s.id === +e.target.value), qty: 1 }])
-              }
-            >
-              <option disabled value="">
-                Choose from the rate card
-              </option>
-              {data!.rates.map((r: R) => (
-                <option key={r.id} value={r.id} disabled={items.some((i) => i.id === r.id)}>
-                  {r.name_en} · {cash(r.rate_inr)}
-                </option>
-              ))}
+            <select value="" onChange={(e) => update([...items, { ...data!.rates.find((s: R) => s.id === +e.target.value), qty: 1 }])}>
+              <option disabled value="">Choose from the rate card</option>
+              {data!.rates.map((r: R) => <option key={r.id} value={r.id} disabled={items.some((i) => i.id === r.id)}>{r.name_en} · {cash(r.rate_inr)}</option>)}
             </select>
           </label>
           {items.map((r) => (
             <div className="item" key={r.id}>
-              <span>
-                {r.name_en}
-                <small>{cash(r.rate_inr)} each</small>
-              </span>
-              <input
-                type="number"
-                aria-label={'Quantity for ' + r.name_en}
-                min={1}
-                max={100}
-                required
-                value={r.qty}
-                onChange={(e) => update(items.map((s) => (s === r ? { ...r, qty: e.target.value } : s)))}
-              />
+              <span>{r.name_en}<small>{cash(r.rate_inr)} each</small></span>
+              <input type="number" aria-label={'Quantity for ' + r.name_en} min={1} max={100} required value={r.qty} onChange={(e) => update(items.map((s) => (s === r ? { ...r, qty: e.target.value } : s)))} />
               <b>{cash(r.qty * r.rate_inr)}</b>
-              <button
-                className="icon"
-                type="button"
-                aria-label="Remove item"
-                onClick={() => update(items.filter((s) => s !== r))}
-              >
-                <Trash2 size={16} />
-              </button>
+              <button className="icon" type="button" aria-label="Remove item" onClick={() => update(items.filter((s) => s !== r))}><Trash2 size={16} /></button>
             </div>
           ))}
           {billing && (
             <Grid>
-              <Field
-                label="Consumables (₹)"
-                name="misc_amount"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0"
-                required={false}
-                value={misc}
-                onChange={(e) => setMisc(e.target.value)}
-              />
-              <Field
-                label="Discount (₹)"
-                name="discount_inr"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0"
-                required={false}
-                value={discount}
-                onChange={(e) => setDiscount(e.target.value)}
-              />
+              <Field label="Consumables (₹)" name="misc_amount" type="number" min="0" step="0.01" placeholder="0" required={false} value={misc} onChange={(e) => setMisc(e.target.value)} />
+              <Field label="Discount (₹)" name="discount_inr" type="number" min="0" step="0.01" placeholder="0" required={false} value={discount} onChange={(e) => setDiscount(e.target.value)} />
               {Number(misc) > 0 && <Field label="Consumables description" name="misc_note" wide />}
-              <label>
-                Payment status
-                <select name="status" value={paid} onChange={(e) => pay(e.target.value)}>
-                  <option>Due</option>
-                  <option>Paid</option>
-                </select>
-              </label>
+              <label>Payment status<select name="status" value={paid} onChange={(e) => pay(e.target.value)}><option>Due</option><option>Paid</option></select></label>
               {paid === 'Paid' && <Field label="Payment method" name="payment_mode" options={modes} />}
             </Grid>
           )}
-          <div className="bar total">
-            <b>Total</b>
-            <h2>{cash(total)}</h2>
+          <div className="bar total"><b>Total</b><h2>{cash(total)}</h2></div>
+          </div>
           </div>
         </Form>
       )}

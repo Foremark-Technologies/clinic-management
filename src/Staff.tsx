@@ -2,14 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
   Users,
-  FileText,
   ReceiptText,
   MessagesSquare,
   Settings,
   Tag,
   LogOut,
   LayoutDashboard,
-  Plus,
   ArrowUpRight,
   Wallet,
   IndianRupee,
@@ -27,7 +25,6 @@ import {
   Form,
   Grid,
   Modal,
-  PatientSelect,
   Status,
   Table,
   useClinic,
@@ -43,7 +40,6 @@ const tools = [
   ['', 'Overview', LayoutDashboard, true],
   ['appointments', 'Appointments', CalendarDays, false],
   ['patients', 'Patients', Users, false],
-  ['estimates', 'Estimates', FileText, false],
   ['billing', 'Billing', ReceiptText, false],
   ['complaints', 'Complaints', MessagesSquare, false],
   ['rates', 'Rate card', Tag, true],
@@ -61,11 +57,13 @@ export default function Staff() {
   const menuButton = useRef<HTMLButtonElement>(null);
   const item = tools.find((i) => i[0] === key);
   const allowed = owner || (item && !item[3]);
-  const [newPatient, create] = useState(false);
   const title = item?.[1] || (key === 'visits' ? 'Visit note' : 'Page unavailable');
+  const activePatient = new URLSearchParams(location.search).get('id');
+  const newTokenUrl = key === 'patients'
+    ? '/admin/patients?' + (activePatient ? 'id=' + encodeURIComponent(activePatient) + '&patient=' + encodeURIComponent(activePatient) + '&' : '') + 'new=1'
+    : '/admin/appointments?new=1';
   useLayoutEffect(() => {
     menu(false);
-    create(false);
     window.scrollTo(0, 0);
     heading.current?.focus({ preventScroll: true });
   }, [path]);
@@ -133,7 +131,7 @@ export default function Staff() {
             <CalendarDays size={17} />
             {when(clinic.today, false)}
           </div>
-          <span>Demo workspace</span>
+          <span>Not ready for real patient data</span>
           <a href={clinicWebsite} target="_blank" rel="noreferrer">
             Clinic site <ArrowUpRight size={15} />
           </a>
@@ -142,21 +140,9 @@ export default function Staff() {
           <div className="bar title no-print">
             <h1 ref={heading} tabIndex={-1}>{title}</h1>
             {['', 'appointments', 'patients'].includes(key) && (
-              <div className="tools">
-                <button onClick={() => create(true)} className={key === 'patients' ? 'primary' : ''}>
-                  <Plus size={16} />
-                  Register patient
-                </button>
-                {key !== 'patients' && (
-                  <a className="btn primary" href="/admin/appointments?new=1">
-                    <CalendarDays size={16} />
-                    New token
-                  </a>
-                )}
-              </div>
+              <div className="tools"><a className="btn primary" href={newTokenUrl}><CalendarDays size={16} /> New token</a></div>
             )}
           </div>
-          {newPatient && <PatientForm close={() => create(false)} />}
           {!allowed ? (
             <p>This workspace requires an owner account.</p>
           ) : key === '' ? (
@@ -170,8 +156,8 @@ export default function Staff() {
             <Patients />
           ) : key === 'visits' ? (
             <Visit />
-          ) : key === 'billing' || key === 'estimates' ? (
-            <Documents billing={key === 'billing'} />
+          ) : key === 'billing' ? (
+            <Documents billing />
           ) : key === 'complaints' ? (
             <Complaints />
           ) : key === 'rates' ? (
@@ -323,33 +309,7 @@ function Queue({ compact = false }: { compact?: boolean }) {
           Clear filters
         </button>
       )}
-      {adding && (
-        <Modal title="Assign a token" close={() => navigate('/admin/appointments?date=' + encodeURIComponent(day), true)}>
-          <Form
-            label="Assign token"
-            save={async (b) => {
-              await api('admin/appointments', b);
-              navigate('/admin/appointments?date=' + encodeURIComponent(b.visit_date), true);
-            }}
-          >
-            <PatientSelect initial={Number(params.get('patient'))} />
-            <Grid>
-              <label>
-                Consulting doctor
-                <select name="doctor_id" required>
-                  {doctors.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Field name="visit_date" label="Visit date" type="date" defaultValue={day} />
-            </Grid>
-            <small>Tokens are numbered separately for each doctor and day.</small>
-          </Form>
-        </Modal>
-      )}
+      {adding && <NewToken day={day} initial={Number(params.get('patient')) || undefined} close={() => navigate('/admin/appointments?date=' + encodeURIComponent(day), true)} />}
       {cancel && (
         <Modal title="Cancel token?" close={() => ask(undefined)}>
           <p>
@@ -423,7 +383,6 @@ function Queue({ compact = false }: { compact?: boolean }) {
                         <Stethoscope size={15} /> Visit
                       </a>
                     )}
-                    <a href={'/admin/estimates?patient=' + r.patient_id}>Estimate</a>
                     <a href={'/admin/billing?patient=' + r.patient_id}>Bill</a>
                   </div>
                 )}
@@ -435,15 +394,96 @@ function Queue({ compact = false }: { compact?: boolean }) {
     </section>
   );
 }
-function PatientForm({ row = {}, close }: { row?: R; close: () => void }) {
+function NewToken({ day, initial, close }: { day: string; initial?: number; close: () => void }) {
+  const { doctors } = useClinic();
+  const [query, setQuery] = useState('');
+  const [name, setName] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [age, setAge] = useState('');
+  const [sex, setSex] = useState('');
+  const [selected, setSelected] = useState<R>();
+  const [saved, setSaved] = useState<R>();
+  const [doctor, setDoctor] = useState('');
+  const [date, setDate] = useState(day);
+  const hasSearch = Boolean(query.trim() || age || sex);
+  const { data, loading } = useLoad<R[]>(hasSearch ? 'admin/patients?q=' + encodeURIComponent(query.trim()) : '');
+  const matches = data?.filter(p => (!age || String(p.age) === age) && (!sex || p.sex === sex));
+  const initialPatient = useLoad(initial ? 'admin/patients/' + initial : '');
+  const initialized = useRef(false);
+  const suggestedInitial = useRef(false);
+  const doctorTouched = useRef(false);
+  useEffect(() => {
+    const p = initialPatient.data?.patient;
+    if (p && !initialized.current) {
+      initialized.current = true;
+      setSelected(p); setName(p.name); setPhoneNumber(p.phone || ''); setAge(''); setSex(''); setQuery(p.name);
+      if (p.last_doctor_id && doctors.some(d => d.id === p.last_doctor_id)) setDoctor(String(p.last_doctor_id));
+    }
+  }, [initialPatient.data, doctors]);
+  useEffect(() => {
+    if (!initial || selected?.id !== initial || !data || suggestedInitial.current) return;
+    const p = data.find(row => row.id === initial);
+    if (!p) return;
+    suggestedInitial.current = true;
+    if (!doctorTouched.current && p.last_doctor_id && doctors.some(d => d.id === p.last_doctor_id)) setDoctor(String(p.last_doctor_id));
+  }, [initial, selected?.id, data, doctors]);
+  function selectPatient(p: R) {
+    setSelected(p); setName(p.name); setPhoneNumber(p.phone || ''); setAge(''); setSex(''); setQuery(p.name);
+    if (p.last_doctor_id && doctors.some(d => d.id === p.last_doctor_id)) setDoctor(String(p.last_doctor_id));
+  }
+  return <Modal title="New token" close={close} large>
+    <p className="token-intro">Find a patient, then choose a doctor and visit date.</p>
+    <Form label="Create token" cancel={close} save={async b => {
+      let patientId = saved?.id || selected?.id;
+      if (!patientId) {
+        if (!data) throw Error('Wait for patient search to finish before registering.');
+        if (matches?.length && !b.confirm_new_patient) throw Error('Select a matching patient or confirm that this is a new patient.');
+        const p = await api('admin/patients', {name:name.trim(), phone:phoneNumber, age, sex, address:b.address || '', allergies_notes:''});
+        patientId = p.id; setSaved(p);
+      }
+      const token = await api('admin/appointments', {patient_id:patientId, doctor_id:b.doctor_id, visit_date:b.visit_date});
+      navigate('/admin/appointments?date=' + encodeURIComponent(b.visit_date), true);
+      window.dispatchEvent(new CustomEvent('token-created', {detail: token}));
+    }}>
+      <div className="token-layout">
+        <section className="token-patient-section" aria-labelledby="token-patient-title">
+          <div className="token-section-heading"><span>01</span><div><h3 id="token-patient-title">Patient details</h3><p>Search for an existing patient or add a new one.</p></div></div>
+          {saved ? <div className="token-selected"><strong>{saved.name}</strong> · {saved.patient_code}<small>Patient saved. Retry token creation without registering again.</small></div> : selected ? <div className="token-selected token-selection">
+            <div><span className="token-selection-label">PATIENT SELECTED</span><strong>{selected.name}</strong><small>{selected.patient_code} · {selected.phone}</small>{selected.last_doctor && <small>Last doctor: {selected.last_doctor}</small>}</div>
+            <button type="button" onClick={() => {setSelected(undefined);setName('');setPhoneNumber('');setQuery('');setAge('');setSex('');setDoctor('')}}>Change</button>
+          </div> : <>
+            <div className="token-fields-grid">
+              <label>Patient name<input name="name" type="search" autoComplete="off" value={name} required placeholder="Name or patient ID" onChange={e => {const value = e.target.value; setName(value); setQuery(value); setSelected(undefined)}} /></label>
+              <label>Phone<input name="phone" type="tel" autoComplete="off" inputMode="tel" value={phoneNumber} required placeholder="10-digit number" onChange={e => {const value = e.target.value; setPhoneNumber(value); setQuery(value || name); setSelected(undefined)}} /></label>
+              <label>Age (years)<input name="age" type="number" min={0} max={125} value={age} required placeholder="Age" onChange={e => setAge(e.target.value)} /></label>
+              <label>Sex<select name="sex" value={sex} required onChange={e => setSex(e.target.value)}><option value="">Select sex</option>{['Undisclosed','Female','Male','Other'].map(v => <option key={v}>{v}</option>)}</select></label>
+            </div>
+            {hasSearch && <div className="token-inline-matches" role="region" aria-label="Matching patients">
+              <div className="token-inline-heading"><strong>Matching patients</strong><small>Select a record if the patient has visited before.</small></div>
+              <div className="patient-picks">{loading || (matches?.length ? matches.slice(0,8).map(p => <button type="button" className="patient-pick" key={p.id} onClick={() => selectPatient(p)}><span><strong>{p.name}</strong><small>{p.phone} · {p.patient_code}{p.last_visit ? ' · Last visit ' + when(p.last_visit,false) : ''}</small></span></button>) : <p className="token-empty">No matching patients found.</p>)}</div>
+            </div>}
+            <details className="token-optional"><summary>Add address <span>Optional</span></summary><Field label="Address" name="address" maxLength={500} required={false} /></details>
+            {matches && matches.length > 0 && hasSearch && <label className="token-confirm"><input type="checkbox" name="confirm_new_patient" /> <span>This is a new patient; I have checked the matching records.</span></label>}
+          </>}
+        </section>
+        <section className="token-visit-section" aria-labelledby="token-visit-title">
+          <div className="token-section-heading"><span>02</span><div><h3 id="token-visit-title">Visit details</h3><p>Assign the patient to a doctor.</p></div></div>
+          <div className="token-fields-grid"><label>Consulting doctor<select name="doctor_id" value={doctor} onChange={e=>{doctorTouched.current = true;setDoctor(e.target.value)}} required><option value="">Choose doctor</option>{doctors.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><label>Visit date<input name="visit_date" type="date" value={date} onChange={e=>setDate(e.target.value)} required /></label></div>
+          <small className="token-visit-note">Tokens are numbered separately for each doctor and day.</small>
+        </section>
+      </div>
+    </Form>
+  </Modal>;
+}
+function PatientForm({ row, close }: { row: R; close: () => void }) {
+  const { owner } = useClinic();
   return (
-    <Modal title={row.id ? 'Edit patient' : 'Register patient'} close={close}>
+    <Modal title="Edit patient" close={close}>
       <Form
-        label={row.id ? 'Save changes' : 'Register patient'}
+        label="Save changes"
         save={async (data) => {
-          const p = await api('admin/patients', { ...data, id: row.id }, row.id ? 'PATCH' : 'POST');
-          if (row.id) close();
-          else navigate('/admin/patients?id=' + p.id);
+          await api('admin/patients', { ...data, id: row.id }, 'PATCH');
+          close();
         }}
       >
         <Grid>
@@ -452,14 +492,7 @@ function PatientForm({ row = {}, close }: { row?: R; close: () => void }) {
           <Field label="Age in years" name="age" type="number" min={0} max={125} row={row} />
           <Field label="Sex" name="sex" options={['Undisclosed', 'Female', 'Male', 'Other']} row={row} />
           <Field label="Address" name="address" maxLength={500} row={row} required={false} wide />
-          <Field
-            label="Allergies and notes"
-            name="allergies_notes"
-            row={row}
-            area
-            required={false}
-            wide
-          />
+          {owner && <Field label="Allergies and notes" name="allergies_notes" row={row} area required={false} wide />}
         </Grid>
       </Form>
     </Modal>
@@ -468,7 +501,10 @@ function PatientForm({ row = {}, close }: { row?: R; close: () => void }) {
 function Patients() {
   const [q, search] = useState(''),
     [edit, set] = useState(false);
-  const selected = new URLSearchParams(location.search).get('id');
+  const params = new URLSearchParams(location.search);
+  const selected = params.get('id');
+  const { clinic } = useClinic();
+  const tokenDialog = params.has('new') ? <NewToken day={clinic.today} initial={Number(params.get('patient')) || undefined} close={() => navigate('/admin/patients' + (selected ? '?id=' + encodeURIComponent(selected) : ''), true)} /> : null;
   const { data = [], loading } = useLoad<R[]>(selected ? '' : 'admin/patients', true);
   const { owner } = useClinic();
   const details = useLoad(selected ? 'admin/patients/' + encodeURIComponent(selected) : '', true);
@@ -481,6 +517,7 @@ function Patients() {
       details.loading
     ) : (
       <>
+        {tokenDialog}
         <a className="back" href="/admin/patients">
           ‹ All patients
         </a>
@@ -494,15 +531,10 @@ function Patients() {
           <p>
             {p.age} years · {p.sex} · {p.phone} · {p.address}
           </p>
-          <p>
-            <b>Allergies and notes</b> {p.allergies_notes || 'None recorded'}
-          </p>
+          {owner && <p><b>Allergies and notes</b> {p.allergies_notes || 'None recorded'}</p>}
           <div className="tools">
-            <a className="btn primary" href={'/admin/appointments?new=1&patient=' + p.id}>
+            <a className="btn primary" href={'/admin/patients?id=' + p.id + '&new=1&patient=' + p.id}>
               New token
-            </a>
-            <a className="btn" href={'/admin/estimates?patient=' + p.id}>
-              Estimate
             </a>
             <a className="btn" href={'/admin/billing?patient=' + p.id}>
               New bill
@@ -512,13 +544,13 @@ function Patients() {
         </section>
         <section className="panel">
           <h2>Patient history</h2>
-          <Table headers={['Date', 'Record', 'Details', 'Amount']} empty={!details.data!.history.length}>
-            {details.data!.history.map((r: R) => (
+          <Table headers={['Date', 'Record', 'Details', 'Amount']} empty={!details.data!.history.some((r: R) => r.type !== 'Estimate')}>
+            {details.data!.history.filter((r: R) => r.type !== 'Estimate').map((r: R) => (
               <tr key={r.type + r.id}>
                 <td>{when(r.created_at)}</td>
                 <td>{r.type}</td>
                 <td>
-                  {r.type === 'Visit' && !owner ? (
+                  {(r.type === 'Visit' && !owner) || r.type === 'Estimate' ? (
                     r.label
                   ) : (
                     <a
@@ -543,6 +575,7 @@ function Patients() {
     );
   return (
     <section className="panel">
+      {tokenDialog}
       <div className="bar">
         <h2>Patient directory</h2>
         <input
@@ -566,7 +599,7 @@ function Patients() {
               </td>
               <td>{r.phone}</td>
               <td>
-                <a href={'/admin/appointments?new=1&patient=' + r.id}>New token</a>
+                <a href={'/admin/patients?new=1&patient=' + r.id}>New token</a>
               </td>
             </tr>
           ))}

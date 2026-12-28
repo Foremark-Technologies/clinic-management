@@ -252,7 +252,7 @@ export function Complaints() {
         <div className="tools">
           <button className="primary" onClick={() => set({})}>
             <Plus size={15} />
-            Walk-in
+            Register complaint
           </button>
           <a className="btn" href={'/api/' + path + '&export=csv'} download>
             <Download size={15} /> CSV
@@ -266,9 +266,9 @@ export function Complaints() {
         </a>
       </p>
       {edit && (
-        <Modal title={edit.ticket_no || 'Walk-in complaint'} close={() => set(undefined)}>
+        <Modal title={edit.ticket_no || 'Register complaint'} close={() => set(undefined)}>
           <Form
-            label={edit.id ? 'Save update' : 'Log complaint'}
+            label={edit.id ? 'Save update' : 'Register complaint'}
             save={async (b) => {
               await api('admin/complaints', { ...b, id: edit.id }, edit.id ? 'PATCH' : 'POST');
               set(undefined);

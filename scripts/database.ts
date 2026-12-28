@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { hashPassword } from '../api/security';
 import type { DB, Secrets } from '../api/core';
 
-export const files = ['migrations/001_clinic.sql', 'scripts/seed.sql'];
+export const files = ['migrations/001_clinic.sql', 'scripts/clinic-bootstrap.sql'];
 export type Seed = Secrets &
   Record<
     'DEMO_OWNER_LOGIN' | 'DEMO_OWNER_PASS' | 'DEMO_RECEPTION_LOGIN' | 'DEMO_RECEPTION_PASS',

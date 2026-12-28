@@ -240,8 +240,12 @@ app.get('/admin/patients', async (c) => {
   return c.json(
     await query(
       c,
-      `SELECT id,name,phone,patient_code,age,sex FROM patients
- WHERE strpos(lower(concat_ws(' ',name,phone,patient_code)),lower($1))>0 ORDER BY id DESC`,
+      `SELECT p.id,p.name,p.phone,p.patient_code,p.age,p.sex,
+ lastvisit.visit_date::text AS last_visit,lastvisit.doctor_id AS last_doctor_id,d.name AS last_doctor
+ FROM patients p LEFT JOIN LATERAL (SELECT a.visit_date,a.doctor_id FROM appointments a
+ WHERE a.patient_id=p.id AND a.visit_date<=clinic_today() AND a.status NOT IN ('Booked','Cancelled') ORDER BY a.visit_date DESC,a.id DESC LIMIT 1) lastvisit ON true
+ LEFT JOIN doctors d ON d.id=lastvisit.doctor_id
+ WHERE strpos(lower(concat_ws(' ',p.name,p.phone,p.patient_code)),lower($1))>0 ORDER BY lastvisit.visit_date DESC NULLS LAST,p.id DESC`,
       [q],
     ),
   );
@@ -249,7 +253,7 @@ app.get('/admin/patients', async (c) => {
 app.get('/admin/patients/:id', async (c) => {
   const params = [id(c.req.param('id'))];
   const [patient, history] = await Promise.all([
-    one(c, 'SELECT * FROM patients WHERE id=$1', params),
+    one(c, c.var.user.role === 'owner' ? 'SELECT * FROM patients WHERE id=$1' : 'SELECT id,name,phone,patient_code,age,sex,address,created_at FROM patients WHERE id=$1', params),
     query(
       c,
       `
@@ -265,7 +269,9 @@ app.get('/admin/patients/:id', async (c) => {
 app.on(['POST', 'PATCH'], '/admin/patients', async (c) => {
   const b = c.var.body,
     edit = c.req.method === 'PATCH';
-  const r = edit ? { ...(await one(c, 'SELECT * FROM patients WHERE id=$1', [id(b.id)])), ...b } : b;
+  const previous = edit ? await one(c, 'SELECT * FROM patients WHERE id=$1', [id(b.id)]) : {};
+  const r = edit ? { ...previous, ...b } : { ...b };
+  if (c.var.user.role !== 'owner') r.allergies_notes = edit ? previous.allergies_notes : '';
   const args = [
     str(r.name),
     phone(r.phone),
@@ -278,8 +284,8 @@ app.on(['POST', 'PATCH'], '/admin/patients', async (c) => {
     await one(
       c,
       edit
-        ? 'UPDATE patients SET name=$1,phone=$2,age=$3,sex=$4,address=$5,allergies_notes=$6 WHERE id=$7 RETURNING *'
-        : 'INSERT INTO patients(name,phone,age,sex,address,allergies_notes) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
+        ? 'UPDATE patients SET name=$1,phone=$2,age=$3,sex=$4,address=$5,allergies_notes=$6 WHERE id=$7 RETURNING id,name,phone,patient_code,age,sex,address,created_at'
+        : 'INSERT INTO patients(name,phone,age,sex,address,allergies_notes) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,phone,patient_code,age,sex,address,created_at',
       edit ? [...args, id(b.id)] : args,
     ),
   );
