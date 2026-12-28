@@ -155,14 +155,26 @@ app.get('/admin/services', async (c) => c.json(await query(c, 'SELECT * FROM ser
 async function translateText(text: string, sl: string, tl: string): Promise<string> {
   try {
     const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(text)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (res.ok) {
+      const data = (await res.json()) as unknown[];
+      const segs = Array.isArray(data[0]) ? (data[0] as unknown[][]) : [];
+      const out = segs
+        .map((s) => (typeof s[0] === 'string' ? s[0] : ''))
+        .join('')
+        .trim();
+      if (out) return out;
+    }
+  } catch {
+    // Fall through to MyMemory
+  }
+  try {
+    const res = await fetch(
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${sl}|${tl}`,
+    );
     if (!res.ok) return '';
-    const data = (await res.json()) as unknown[];
-    const segs = Array.isArray(data[0]) ? (data[0] as unknown[][]) : [];
-    return segs
-      .map((s) => (typeof s[0] === 'string' ? s[0] : ''))
-      .join('')
-      .trim();
+    const data = (await res.json()) as { responseData?: { translatedText?: string } };
+    return (data.responseData?.translatedText || '').trim();
   } catch {
     return '';
   }
