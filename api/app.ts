@@ -24,6 +24,22 @@ export default app;
 const categories = ['Consultation', 'Diagnostics / Lab', 'Procedures', 'Day-Care / Bed'];
 const query = (c: Ctx, sql: string, args: unknown[] = []) => c.env.db.query(sql, args);
 const one = async (c: Ctx, sql: string, args: unknown[] = []) => found((await query(c, sql, args))[0]);
+let doctorsReady = false;
+async function ensureDoctorsSchema(c: Ctx) {
+  if (doctorsReady) return;
+  for (const col of [
+    "slug text DEFAULT ''",
+    "experience text DEFAULT ''",
+    "languages text DEFAULT 'English'",
+    "consultation_fee text DEFAULT '₹500'",
+    "bio text DEFAULT ''",
+    "focus_areas text DEFAULT ''",
+    'is_active boolean NOT NULL DEFAULT true',
+  ]) {
+    await query(c, `ALTER TABLE doctors ADD COLUMN IF NOT EXISTS ${col}`);
+  }
+  doctorsReady = true;
+}
 app.onError((e, c) => {
   if (e instanceof Problem) return c.json({ error: e.message }, e.code);
   const code = (e as Error & { code?: string }).code;
@@ -71,15 +87,19 @@ app.get('/auth/session', async (c) => c.json(await session(c, true)));
 app.post('/auth/logout', logout);
 app.post('/logout', logout);
 app.get('/public/profile', async (c) => {
+  await ensureDoctorsSchema(c);
   const [clinic, doctors] = await Promise.all([
     one(c, 'SELECT *,clinic_today()::text AS today FROM clinic_profile WHERE id=1'),
     query(c, 'SELECT * FROM doctors WHERE is_active = true ORDER BY sort_order,id'),
   ]);
   return c.json({ clinic, doctors });
 });
-app.get('/public/doctors', async (c) =>
-  c.json({ doctors: await query(c, 'SELECT * FROM doctors WHERE is_active = true ORDER BY sort_order,id') }),
-);
+app.get('/public/doctors', async (c) => {
+  await ensureDoctorsSchema(c);
+  return c.json({
+    doctors: await query(c, 'SELECT * FROM doctors WHERE is_active = true ORDER BY sort_order,id'),
+  });
+});
 app.get('/public/rates', async (c) => {
   const lang = choice(c.req.query('lang') || 'en', ['en', 'mr', 'hi']);
   const category = c.req.query('category') || '';
@@ -253,6 +273,7 @@ app.on(['POST', 'PATCH'], '/admin/patients', async (c) => {
   );
 });
 app.delete('/admin/doctors', async (c) => {
+  await ensureDoctorsSchema(c);
   const doctorId = id(c.var.body.id);
   try {
     return c.json(await one(c, 'DELETE FROM doctors WHERE id=$1 RETURNING id', [doctorId]));
@@ -446,10 +467,12 @@ function doctorSlug(raw: unknown, name: string) {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 }
-app.get('/admin/doctors', async (c) =>
-  c.json(await query(c, 'SELECT * FROM doctors ORDER BY sort_order,id')),
-);
+app.get('/admin/doctors', async (c) => {
+  await ensureDoctorsSchema(c);
+  return c.json(await query(c, 'SELECT * FROM doctors ORDER BY sort_order,id'));
+});
 app.on(['POST', 'PATCH'], '/admin/doctors', async (c) => {
+  await ensureDoctorsSchema(c);
   const b = c.var.body,
     edit = c.req.method === 'PATCH';
   const name = str(b.name);
@@ -482,6 +505,7 @@ app.on(['POST', 'PATCH'], '/admin/doctors', async (c) => {
   );
 });
 app.delete('/admin/doctors', async (c) => {
+  await ensureDoctorsSchema(c);
   const doctorId = id(c.var.body.id);
   try {
     return c.json(await one(c, 'DELETE FROM doctors WHERE id=$1 RETURNING id', [doctorId]));
@@ -522,6 +546,7 @@ app.on(['POST', 'PATCH'], '/admin/staff', async (c) => {
   );
 });
 app.delete('/admin/doctors', async (c) => {
+  await ensureDoctorsSchema(c);
   const doctorId = id(c.var.body.id);
   try {
     return c.json(await one(c, 'DELETE FROM doctors WHERE id=$1 RETURNING id', [doctorId]));
