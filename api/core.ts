@@ -91,3 +91,9 @@ export function link(value: unknown, frame = false) {
   );
   return s;
 }
+export function photoLink(value: unknown) {
+  const s = str(value, 250000, false);
+  if (!s) return '/images/doctor-default.svg';
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
+  return link(s);
+}

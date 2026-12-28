@@ -14,8 +14,10 @@ CREATE TABLE users(
 CREATE TABLE sessions(id text PRIMARY KEY, user_id int NOT NULL REFERENCES users, expires timestamptz NOT NULL);
 CREATE TABLE requests(bucket text PRIMARY KEY, since timestamptz NOT NULL, hits int NOT NULL);
 CREATE TABLE doctors(
- id serial PRIMARY KEY,name text NOT NULL,qualification text NOT NULL,council_reg_no text NOT NULL,
- specialty text NOT NULL,timings text NOT NULL,photo_url text DEFAULT '',sort_order int DEFAULT 0
+ id serial PRIMARY KEY,name text NOT NULL,slug text DEFAULT '',qualification text NOT NULL,council_reg_no text NOT NULL,
+ specialty text NOT NULL,timings text NOT NULL,photo_url text DEFAULT '',experience text DEFAULT '',
+ languages text DEFAULT 'English',consultation_fee text DEFAULT '₹500',bio text DEFAULT '',
+ focus_areas text DEFAULT '',is_active boolean NOT NULL DEFAULT true,sort_order int DEFAULT 0
 );
 CREATE TABLE services(
  id serial PRIMARY KEY,category text NOT NULL CHECK(category IN ('Consultation','Diagnostics / Lab','Procedures','Day-Care / Bed')),

@@ -14,6 +14,7 @@ import {
   need,
   owner,
   phone,
+  photoLink,
   str,
 } from './core';
 import { hashPassword, limit, login, logout, session } from './security';
@@ -40,8 +41,15 @@ app.use('*', async (c, next) => {
 });
 app.use(
   '*',
-  bodyLimit({ maxSize: 65536, onError: (c) => c.json({ error: 'Request too large.' }, 413) }),
+  bodyLimit({ maxSize: 524288, onError: (c) => c.json({ error: 'Request too large.' }, 413) }),
 );
+app.use('/public/*', async (c, next) => {
+  c.header('Access-Control-Allow-Origin', '*');
+  c.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  c.header('Access-Control-Allow-Headers', 'Content-Type');
+  if (c.req.method === 'OPTIONS') return c.body(null, 204);
+  await next();
+});
 app.use('*', async (c, next) => {
   if (c.req.method !== 'GET') {
     const origin = c.req.header('origin');
@@ -65,10 +73,13 @@ app.post('/logout', logout);
 app.get('/public/profile', async (c) => {
   const [clinic, doctors] = await Promise.all([
     one(c, 'SELECT *,clinic_today()::text AS today FROM clinic_profile WHERE id=1'),
-    query(c, 'SELECT * FROM doctors ORDER BY sort_order,id'),
+    query(c, 'SELECT * FROM doctors WHERE is_active = true ORDER BY sort_order,id'),
   ]);
   return c.json({ clinic, doctors });
 });
+app.get('/public/doctors', async (c) =>
+  c.json({ doctors: await query(c, 'SELECT * FROM doctors WHERE is_active = true ORDER BY sort_order,id') }),
+);
 app.get('/public/rates', async (c) => {
   const lang = choice(c.req.query('lang') || 'en', ['en', 'mr', 'hi']);
   const category = c.req.query('category') || '';
@@ -121,6 +132,34 @@ app.get('/admin/overview', async (c) =>
   ),
 );
 app.get('/admin/services', async (c) => c.json(await query(c, 'SELECT * FROM services ORDER BY id')));
+async function translateText(text: string, sl: string, tl: string): Promise<string> {
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(text)}`;
+    const res = await fetch(url);
+    if (!res.ok) return '';
+    const data = (await res.json()) as unknown[];
+    const segs = Array.isArray(data[0]) ? (data[0] as unknown[][]) : [];
+    return segs
+      .map((s) => (typeof s[0] === 'string' ? s[0] : ''))
+      .join('')
+      .trim();
+  } catch {
+    return '';
+  }
+}
+app.post('/admin/translate', async (c) => {
+  const b = c.var.body;
+  const source = choice(b.source, ['en', 'mr', 'hi']);
+  const text = str(b.text, 240, false);
+  const out: Record<string, string> = { en: '', mr: '', hi: '', [source]: text };
+  if (!text) return c.json(out);
+  const targets = (['en', 'mr', 'hi'] as const).filter((l) => l !== source);
+  const results = await Promise.all(targets.map((tl) => translateText(text, source, tl)));
+  targets.forEach((tl, i) => {
+    out[tl] = results[i] || '';
+  });
+  return c.json(out);
+});
 app.get('/admin/audit', async (c) =>
   c.json(
     await query(
@@ -212,6 +251,18 @@ app.on(['POST', 'PATCH'], '/admin/patients', async (c) => {
       edit ? [...args, id(b.id)] : args,
     ),
   );
+});
+app.delete('/admin/doctors', async (c) => {
+  const doctorId = id(c.var.body.id);
+  try {
+    return c.json(await one(c, 'DELETE FROM doctors WHERE id=$1 RETURNING id', [doctorId]));
+  } catch (e) {
+    if ((e as Error & { code?: string }).code === '23503')
+      return c.json(
+        await one(c, 'UPDATE doctors SET is_active=false WHERE id=$1 RETURNING id', [doctorId]),
+      );
+    throw e;
+  }
 });
 app.get('/admin/appointments', async (c) => {
   const day = c.req.query('date');
@@ -387,27 +438,60 @@ app.patch('/admin/profile', async (c) => {
     ),
   );
 });
+function doctorSlug(raw: unknown, name: string) {
+  const base = str(raw, 120, false) || name;
+  return base
+    .toLowerCase()
+    .replace(/^dr\.?\s+/i, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+app.get('/admin/doctors', async (c) =>
+  c.json(await query(c, 'SELECT * FROM doctors ORDER BY sort_order,id')),
+);
 app.on(['POST', 'PATCH'], '/admin/doctors', async (c) => {
   const b = c.var.body,
     edit = c.req.method === 'PATCH';
+  const name = str(b.name);
   const args = [
-    str(b.name),
+    name,
+    doctorSlug(b.slug, name),
     str(b.qualification),
     str(b.council_reg_no),
     str(b.specialty),
     str(b.timings),
-    link(b.photo_url),
+    photoLink(b.photo_url),
+    str(b.experience, 60, false),
+    str(b.languages, 160, false) || 'English',
+    str(b.consultation_fee, 40, false) || '₹500',
+    str(b.bio, 600, false),
+    str(b.focus_areas, 400, false),
+    b.is_active !== false,
     id(b.sort_order ?? 0, 0),
   ];
   return c.json(
     await one(
       c,
       edit
-        ? 'UPDATE doctors SET name=$1,qualification=$2,council_reg_no=$3,specialty=$4,timings=$5,photo_url=$6,sort_order=$7 WHERE id=$8 RETURNING *'
-        : 'INSERT INTO doctors(name,qualification,council_reg_no,specialty,timings,photo_url,sort_order) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+        ? `UPDATE doctors SET name=$1,slug=$2,qualification=$3,council_reg_no=$4,specialty=$5,timings=$6,photo_url=$7,
+ experience=$8,languages=$9,consultation_fee=$10,bio=$11,focus_areas=$12,is_active=$13,sort_order=$14 WHERE id=$15 RETURNING *`
+        : `INSERT INTO doctors(name,slug,qualification,council_reg_no,specialty,timings,photo_url,experience,languages,consultation_fee,bio,focus_areas,is_active,sort_order)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
       edit ? [...args, id(b.id)] : args,
     ),
   );
+});
+app.delete('/admin/doctors', async (c) => {
+  const doctorId = id(c.var.body.id);
+  try {
+    return c.json(await one(c, 'DELETE FROM doctors WHERE id=$1 RETURNING id', [doctorId]));
+  } catch (e) {
+    if ((e as Error & { code?: string }).code === '23503')
+      return c.json(
+        await one(c, 'UPDATE doctors SET is_active=false WHERE id=$1 RETURNING id', [doctorId]),
+      );
+    throw e;
+  }
 });
 app.get('/admin/staff', async (c) =>
   c.json(await query(c, 'SELECT id,name,login_id,role,is_active FROM users ORDER BY id')),
@@ -436,5 +520,17 @@ app.on(['POST', 'PATCH'], '/admin/staff', async (c) => {
       edit ? [...args, id(b.id)] : args,
     ),
   );
+});
+app.delete('/admin/doctors', async (c) => {
+  const doctorId = id(c.var.body.id);
+  try {
+    return c.json(await one(c, 'DELETE FROM doctors WHERE id=$1 RETURNING id', [doctorId]));
+  } catch (e) {
+    if ((e as Error & { code?: string }).code === '23503')
+      return c.json(
+        await one(c, 'UPDATE doctors SET is_active=false WHERE id=$1 RETURNING id', [doctorId]),
+      );
+    throw e;
+  }
 });
 app.notFound((c) => c.json({ error: 'Route unavailable.' }, 404));

@@ -58,6 +58,8 @@ export async function openLocal(s: Seed, path?: string) {
         s,
       );
     });
+  } else {
+    await pg.exec(readFileSync('migrations/002_doctors_public_fields.sql', 'utf8'));
   }
   return { db, close: () => pg.close() };
 }
