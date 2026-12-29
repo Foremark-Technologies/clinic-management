@@ -132,7 +132,6 @@ export default function Staff() {
             <CalendarDays size={17} />
             {when(clinic.today, false)}
           </div>
-          <span>Not ready for real patient data</span>
           <a href={clinicWebsite} target="_blank" rel="noreferrer">
             Clinic site <ArrowUpRight size={15} />
           </a>
