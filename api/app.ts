@@ -19,6 +19,7 @@ import {
 } from './core';
 import { hashPassword, limit, login, logout, session } from './security';
 import { BillingService } from './BillingService';
+import { isBookingOrigin, listRequests, prepareRequests, recordCall, requestVisit } from './appointmentRequests';
 const app = new Hono<Env>().basePath('/api');
 export default app;
 const categories = ['Consultation', 'Diagnostics / Lab', 'Procedures', 'Day-Care / Bed'];
@@ -59,8 +60,14 @@ app.use(
   '*',
   bodyLimit({ maxSize: 524288, onError: (c) => c.json({ error: 'Request too large.' }, 413) }),
 );
+const requestPath = '/api/public/appointment-requests';
 app.use('/public/*', async (c, next) => {
-  c.header('Access-Control-Allow-Origin', '*');
+  if (c.req.path === requestPath) {
+    const origin = c.req.header('origin') || '';
+    c.header('Vary', 'Origin');
+    if (!isBookingOrigin(c, origin)) throw new Problem('Invalid booking origin.', 403);
+    c.header('Access-Control-Allow-Origin', origin);
+  } else c.header('Access-Control-Allow-Origin', '*');
   c.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   c.header('Access-Control-Allow-Headers', 'Content-Type');
   if (c.req.method === 'OPTIONS') return c.body(null, 204);
@@ -70,8 +77,8 @@ app.use('*', async (c, next) => {
   if (c.req.method !== 'GET') {
     const origin = c.req.header('origin');
     if (
-      (origin && origin !== new URL(c.req.url).origin) ||
-      c.req.header('sec-fetch-site') === 'cross-site' ||
+      (c.req.path !== requestPath && ((origin && origin !== new URL(c.req.url).origin) ||
+        c.req.header('sec-fetch-site') === 'cross-site')) ||
       c.req.header('content-type')?.split(';')[0] !== 'application/json'
     )
       throw new Problem('Invalid request origin or format.', 403);
@@ -131,9 +138,10 @@ async function complaint(c: Ctx, walk = false) {
   );
 }
 app.post('/public/complaints', async (c) => c.json(await complaint(c), 201));
+app.post('/public/appointment-requests', requestVisit);
 app.use('/admin/*', async (c, next) => {
   await session(c);
-  if (!/^\/api\/admin\/(patients(\/\d+)?|appointments|estimates|invoices|complaints)$/.test(c.req.path))
+  if (!/^\/api\/admin\/(patients(\/\d+)?|appointments|appointment-requests|estimates|invoices|complaints)$/.test(c.req.path))
     owner(c);
   await next();
 });
@@ -303,13 +311,18 @@ app.delete('/admin/doctors', async (c) => {
     throw e;
   }
 });
+app.get('/admin/appointment-requests', listRequests);
+app.post('/admin/appointment-requests', recordCall);
 app.get('/admin/appointments', async (c) => {
+  await prepareRequests(c);
   const day = c.req.query('date');
   return c.json(
     await query(
       c,
-      `SELECT a.*,a.visit_date::text AS day,p.name,p.phone,p.patient_code,p.age,p.sex,d.name AS doctor FROM appointments a
+      `SELECT a.*,a.visit_date::text AS day,p.name,p.phone,p.patient_code,p.age,p.sex,d.name AS doctor,
+        to_char(a.visit_time,'HH24:MI') AS scheduled_time,r.mode FROM appointments a
  JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id
+ LEFT JOIN appointment_requests r ON r.appointment_id=a.id
  WHERE visit_date=coalesce($1::date,clinic_today()) ORDER BY a.id`,
       [day ? date(day) : null],
     ),

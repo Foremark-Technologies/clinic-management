@@ -2,6 +2,16 @@
 
 This is a single-clinic management application under development, **not ready for real patient data or deployment**. The public website integration is being developed separately; verify hosted URLs, permissions and the complete integration before release.
 
+## Appointment requests
+
+Open **Appointments → Website requests** as reception or owner. Call the patient using the displayed number, then select **Record call**. No answer keeps the request open. Declining closes it. Confirming records the agreed date and time in India, links or registers the patient and issues one booked token. **Resolved** shows the call history. No calls or messages are sent automatically.
+
+The booking form on Carely uses the public doctor IDs. Only the Carely production and dev preview origins, plus local sites during local testing, may submit cross-origin requests. Use fictional details only.
+
+The additive migration in `migrations/003_appointment_requests.ts` runs during local startup and database setup. Existing hosted databases apply it on the first queue or request access. It adds two tables and a nullable visit time. Existing untimed appointments retain their tokens.
+
+Run `node --import tsx --test scripts/appointment-requests.test.ts` for the isolated database test.
+
 ## Changes in this package
 
 - Patient search and registration within New token; matching results, optional age/sex narrowing and last-doctor suggestion. New token opened from Patients remains there until submitted. Estimates are hidden in the interface; existing estimate records and API are retained.

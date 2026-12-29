@@ -2,6 +2,7 @@
 import { Pool } from '@neondatabase/serverless';
 import { readFileSync } from 'node:fs';
 import { files, insertLogins, type Seed } from './database';
+import { requestSchema } from '../migrations/003_appointment_requests';
 if (
   process.env.INIT_EMPTY_DEMO !== 'yes' ||
   !process.env.DATABASE_URL?.startsWith('postgres') ||
@@ -17,6 +18,7 @@ try {
   if ((await client.query("SELECT 1 FROM pg_tables WHERE schemaname='public' LIMIT 1")).rowCount)
     throw Error('Use an empty database.');
   for (const file of files) await client.query(readFileSync(file, 'utf8'));
+  await client.query(requestSchema);
   await insertLogins(
     { query: async (sql, args) => (await client.query(sql, args)).rows },
     process.env as unknown as Seed,

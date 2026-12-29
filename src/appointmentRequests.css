@@ -1,0 +1,26 @@
+.panel.callbacks { padding: 16px 22px; }
+.callbacks > .bar, .callbackDetail .bar { margin-bottom: 0; }
+.callbacks .callbackToggle { gap: 10px; font-weight: 650; font-size: 15px; white-space: normal; text-align: left; flex-wrap: wrap; }
+.callbackToggle span { font-size: 13px; color: var(--muted); font-weight: 450; }
+.callbackToggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.callbackTabs { padding: 16px 0 10px; }
+.callbackRow {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 1.1fr auto;
+  gap: 16px;
+  padding: 14px 0;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+.callbackRow > div, .callbackDetail, .callEntry { overflow-wrap: anywhere; min-width: 0; }
+.callbackRow a, .callbackDetail a { display: inline-flex; align-items: center; gap: 6px; }
+.callbackDetail { padding: 14px 16px; border-radius: 8px; background: var(--wash); margin-bottom: 15px; }
+.callbackDetail .bar { margin-bottom: 8px; }
+.callEntry { padding: 0 0 12px; font-size: 13px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.callbacks .grid label { min-width: 0; }
+@media (max-width: 780px) {
+  .callbackRow { grid-template-columns: 1fr 1fr; gap: 10px; font-size: 13px; }
+  .callbackRow button { justify-self: start; }
+  .panel.callbacks { padding: 14px; }
+  .callbacks .callbackToggle { flex: 1; }
+}

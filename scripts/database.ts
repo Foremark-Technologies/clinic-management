@@ -2,6 +2,7 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { hashPassword } from '../api/security';
+import { requestSchema } from '../migrations/003_appointment_requests';
 import type { DB, Secrets } from '../api/core';
 
 export const files = ['migrations/001_clinic.sql', 'scripts/clinic-bootstrap.sql'];
@@ -61,5 +62,6 @@ export async function openLocal(s: Seed, path?: string) {
   } else {
     await pg.exec(readFileSync('migrations/002_doctors_public_fields.sql', 'utf8'));
   }
+  await pg.exec(requestSchema);
   return { db, close: () => pg.close() };
 }

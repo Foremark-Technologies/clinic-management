@@ -33,6 +33,7 @@ import {
   type R,
 } from './ui';
 import { Visit, Documents } from './Documents';
+import AppointmentRequests from './AppointmentRequests';
 import { Complaints, SettingsPage, Services } from './Management';
 import { clinicDisplayName, clinicWebsite } from './site';
 import { followStaffLink, navigate, useStaffPath } from './navigation';
@@ -151,7 +152,10 @@ export default function Staff() {
               <Queue compact />
             </>
           ) : key === 'appointments' ? (
-            <Queue />
+            <>
+              <AppointmentRequests />
+              <Queue />
+            </>
           ) : key === 'patients' ? (
             <Patients />
           ) : key === 'visits' ? (
@@ -341,7 +345,9 @@ function Queue({ compact = false }: { compact?: boolean }) {
                   {r.patient_code} · {r.age}y
                 </small>
               </td>
-              <td>{r.doctor}</td>
+              <td>{r.doctor}
+                {r.scheduled_time && <small>{r.scheduled_time} IST · {r.mode === 'telehealth' ? 'Video' : 'In clinic'}</small>}
+              </td>
               <td>
                 <Status s={r.status} />
               </td>
