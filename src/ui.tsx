@@ -56,12 +56,16 @@ export async function api<T = R>(path: string, body?: R, method = body ? 'POST' 
   if (value.csrf) csrf = value.csrf;
   return value;
 }
-export function useLoad<T = R>(path: string, live = false) {
+export function useLoad<T = R>(path: string, live = false, delay = 0, term = '') {
+  const key = JSON.stringify([path,term]);
   const [result, set] = useState<{ url: string; data?: T; error?: string }>({ url: '' });
   const [rev, tick] = useState(0);
   const reload = useCallback(() => tick((n) => n + 1), []);
   useEffect(() => {
-    if (!path) return;
+    if (!path) {
+      set(previous => previous.url ? { url: '' } : previous);
+      return;
+    }
     let active = true;
     let request: AbortController | undefined;
     async function refresh() {
@@ -70,16 +74,19 @@ export function useLoad<T = R>(path: string, live = false) {
       const controller = new AbortController();
       request = controller;
       try {
-        const data = await api<T>(path, undefined, 'GET', controller.signal);
-        if (!controller.signal.aborted) set({ url: path, data });
+        const data = await api<T>(path, term ? { q:term } : undefined, term ? 'POST' : 'GET', controller.signal);
+        if (!controller.signal.aborted) set({ url: key, data });
       } catch (e) {
-        if (!controller.signal.aborted) set({ url: path, error: (e as Error).message });
+        if (!controller.signal.aborted) set({ url: key, error: (e as Error).message });
+      } finally {
+        if (request === controller) request = undefined;
       }
     }
     // A transient mount can disappear before the browser sends the request.
-    queueMicrotask(refresh);
+    const start = delay ? setTimeout(refresh, delay) : undefined;
+    if (!delay) queueMicrotask(refresh);
     const onFocus = () => {
-      if (document.visibilityState === 'visible') refresh();
+      if (document.visibilityState === 'visible' && !request) refresh();
     };
     if (live) window.addEventListener('focus', onFocus);
     const timer = live ? setInterval(onFocus, 30000) : undefined;
@@ -87,13 +94,14 @@ export function useLoad<T = R>(path: string, live = false) {
     if (channel) channel.onmessage = refresh;
     return () => {
       active = false;
+      clearTimeout(start);
       request?.abort();
       clearInterval(timer);
       channel?.close();
       window.removeEventListener('focus', onFocus);
     };
-  }, [path, rev, live]);
-  const { data, error } = result.url === path ? result : { data: undefined, error: undefined };
+  }, [path, rev, live, delay, term, key]);
+  const { data, error } = result.url === key ? result : { data: undefined, error: undefined };
   return {
     data,
     reload,
@@ -329,21 +337,36 @@ export function Table({
     </div>
   );
 }
+export function PageNav({ page, setPage, rows }: {
+  page: number; setPage: (value: number) => void; rows: R[];
+}) {
+  if (page === 1 && !rows[0]?.more) return null;
+  return <div className="actions no-print">
+    {page > 1 && <button type="button" onClick={() => setPage(page - 1)}>Previous</button>}
+    <span aria-live="polite">Page {page}</span>
+    {rows[0]?.more && <button type="button" onClick={() => setPage(page + 1)}>Next</button>}
+  </div>;
+}
 export function PatientSelect({ initial }: { initial?: number }) {
-  const { data = [], loading } = useLoad<R[]>('admin/patients');
+  const { data = [], loading } = useLoad<R[]>('admin/patients?limit=8');
   const [q, search] = useState('');
   const [selected, set] = useState(initial ? String(initial) : '');
   const [showMore, setShowMore] = useState(false);
+  const term = q.trim();
+  const target = term ? 'admin/patients/search'
+    : initial && selected === String(initial) ? 'admin/patients?id=' + initial : '';
+  const results = useLoad<R[]>(target, false, term ? 250 : 0, term);
+  const filtered = term ? results.data ?? [] : [...(results.data ?? []), ...data.filter(
+    p => !results.data?.some(match => match.id === p.id))];
   if (loading) return loading;
-  const filtered = data.filter((p) =>
-    [p.name, p.phone, p.patient_code].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
-  );
   return (
     <div className="billing-patient-picker">
       <div className="billing-patient-fields">
-        <label>Find patient<input type="search" placeholder="Name, phone or patient ID" value={q} onChange={(e) => {search(e.target.value); set('')}} /></label>
+        <label>Find patient<input type="search" maxLength={120} placeholder="Name, phone or patient ID" value={q} onChange={(e) => {search(e.target.value); set('')}} /></label>
         <label>Select patient<select name="patient_id" required value={selected} onChange={(e) => set(e.target.value)}><option value="">Choose patient</option>{filtered.map(p => <option key={p.id} value={p.id}>{p.name} · {p.patient_code}</option>)}</select></label>
       </div>
+      {results.loading || (term && !filtered.length ? <small>No matching patients. Check the name, phone or patient ID.</small>
+        : term && filtered[0]?.more && <small>Showing the first 25 matches. Narrow your search to see others.</small>)}
       <div className="billing-recent" role="region" aria-label="Recent patients">
         <div className="billing-recent-header"><div><strong>Recent patients</strong><small>Select a patient, or use the search.</small></div></div>
         <div className="billing-recent-list">{data.slice(0, showMore ? 8 : 3).map(p => <button type="button" key={p.id} aria-pressed={selected === String(p.id)} className={'billing-recent-patient' + (selected === String(p.id) ? ' selected' : '')} onClick={() => {search(''); set(String(p.id))}}>

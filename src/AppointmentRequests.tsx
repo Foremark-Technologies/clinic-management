@@ -5,9 +5,13 @@ import './appointmentRequests.css';
 
 type VisitRequest = {
   id: number; name: string; phone: string; mode: 'telehealth' | 'in-clinic';
-  day: string; time: string; doctor: string; note: string; created_at: string;
+  day: string; time: string; doctor: string; created_at: string;
   status: 'Pending' | 'Confirmed' | 'Declined'; total: number;
   booked_day: string; booked_time: string; token_no: number; token_status: string;
+  last_call?: { outcome: string; at: string };
+};
+type VisitDetails = VisitRequest & {
+  note: string;
   calls: { at: string; staff: string; outcome: string; note: string }[];
   matches: { id: number; code: string; name: string; age: number }[] | null;
 };
@@ -19,10 +23,15 @@ export default function AppointmentRequests() {
   const [open, setOpen] = useState(false);
   const [history, setHistory] = useState(false);
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const term = open ? search.trim() : '';
   const [selected, select] = useState<VisitRequest>();
+  const detail = useLoad<VisitDetails[]>(selected ? endpoint + '?id=' + selected.id : '');
   const [saved, setSaved] = useState<{ text: string; day?: string }>();
   const { data = [], reload, loading } = useLoad<VisitRequest[]>(
-    endpoint + (open ? '?history=' + Number(history) + '&page=' + page : '?count=1'), true,
+    endpoint + (term ? '/search' : '') +
+      (open ? '?summary=1&history=' + Number(history) + '&page=' + page : '?count=1'),
+    true, term ? 250 : 0, term,
   );
   const total = data[0]?.total ?? 0;
   useEffect(() => {
@@ -38,11 +47,11 @@ export default function AppointmentRequests() {
     <section className="panel callbacks no-print" aria-label="Website requests">
       <div className="bar">
         <button className="plain callbackToggle" aria-expanded={open} onClick={() => {
-          if (open) changeTab(false);
+          if (open) { changeTab(false); setSearch(''); }
           setOpen(!open);
         }}>
           <PhoneCall size={18} /> Website requests
-          {!loading && !history && <span>{total} awaiting a call</span>}
+          {!loading && !history && !term && <span>{total} awaiting a call</span>}
           <ChevronDown size={16} />
         </button>
         <button className="plain" aria-label="Refresh website requests" onClick={reload}><RefreshCw size={16} /></button>
@@ -50,24 +59,28 @@ export default function AppointmentRequests() {
       {saved && <p role="status">{saved.text}{' '}
         {saved.day && <a href={'/admin/appointments?date=' + saved.day}>View queue</a>}
       </p>}
-      {loading || (open && <>
+      {open && <>
         <div className="bar callbackTabs">
           <div className="tabs">
             <button aria-pressed={!history} onClick={() => changeTab(false)}>Needs a call</button>
             <button aria-pressed={history} onClick={() => changeTab(true)}>Resolved</button>
           </div>
+          <input type="search" aria-label="Find a website request" placeholder="Search by name or phone"
+            maxLength={120} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
           <small>All dates · India time</small>
         </div>
-        {!total && <p>{history ? 'No resolved requests yet.' : 'No calls waiting.'}</p>}
+      </>}
+      {loading || (open && <>
+        {!total && <p>{term ? 'No matching requests in this tab.' : history ? 'No resolved requests yet.' : 'No calls waiting.'}</p>}
         {data.map(row => (
           <div className="callbackRow" key={row.id}>
             <div><strong>{row.name}</strong><small>
               <a href={'tel:+91' + row.phone}><Phone size={13} /> {row.phone}</a>
             </small></div>
             <div>{visit(row.day, row.time)}<small>{row.doctor} · {mode(row)}</small></div>
-            <div>{history ? row.status : row.calls[0]?.outcome || 'New request'}
+            <div>{history ? row.status : row.last_call?.outcome || 'New request'}
               <small>{row.token_no ? '#' + row.token_no + ' · ' + visit(row.booked_day, row.booked_time) + ' · ' + row.token_status
-                : row.calls.length ? 'Last call ' + when(row.calls[0].at) : 'Received ' + when(row.created_at)}</small>
+                : row.last_call ? 'Last call ' + when(row.last_call.at) : 'Received ' + when(row.created_at)}</small>
             </div>
             <button onClick={() => { select(row); setSaved(undefined); }}>
               {history ? 'View record' : 'Record call'}
@@ -80,7 +93,10 @@ export default function AppointmentRequests() {
           {page * 20 < total && <button onClick={() => setPage(page + 1)}>Next</button>}
         </div>}
       </>)}
-      {selected && <CallRecord row={selected} close={() => select(undefined)}
+      {selected && !detail.data?.[0] && <Modal title="Website request" close={() => select(undefined)}>
+        {detail.loading || <p>Request no longer available.</p>}
+      </Modal>}
+      {selected && detail.data?.[0] && <CallRecord row={detail.data[0]} close={() => select(undefined)}
         onSaved={(result,day) => {
           setSaved(result.token_no ? { text: 'Confirmed · Token #' + result.token_no + ' for ' + selected.name + '.', day }
             : { text: result.outcome === 'Declined' ? 'Declined visit recorded.' : 'Call recorded. Request kept open.' });
@@ -92,7 +108,7 @@ export default function AppointmentRequests() {
 }
 
 function CallRecord({ row, close, onSaved }: {
-  row: VisitRequest; close: () => void; onSaved: (result: R, day: string) => void;
+  row: VisitDetails; close: () => void; onSaved: (result: R, day: string) => void;
 }) {
   const { clinic } = useClinic();
   const [outcome, setOutcome] = useState('');

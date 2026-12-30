@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx scripts/local.ts",
+    "test": "node --import tsx --test scripts/appointment-requests.test.ts scripts/clinic-lists.test.ts",
     "build": "tsc -p tsconfig.api.json && tsc -b && vite build",
     "preview": "tsx scripts/local.ts --preview",
     "db:setup": "tsx scripts/setup.ts",

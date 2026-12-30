@@ -72,6 +72,12 @@ export function date(s: unknown) {
   );
   return s;
 }
+// A number pasted from the booking form can include the country code and spaces.
+export function patientSearch(value: unknown) {
+  const term = str(value, 120, false);
+  const compact = term.replace(/[ ()-]/g, '');
+  return /^(\+91)?\d{10}$/.test(compact) ? compact.slice(-10) : term;
+}
 export function phone(value: unknown) {
   const p = str(value, 20).replace(/[ ()-]/g, '');
   need(/^(\+91)?\d{10}$/.test(p), 'Use a 10-digit phone number.');

@@ -10,7 +10,9 @@ The booking form on Carely uses the public doctor IDs. Only the Carely productio
 
 The additive migration in `migrations/003_appointment_requests.ts` runs during local startup and database setup. Existing hosted databases apply it on the first queue or request access. It adds two tables and a nullable visit time. Existing untimed appointments retain their tokens.
 
-Run `node --import tsx --test scripts/appointment-requests.test.ts` for the isolated database test.
+Use the name or callback number to find a request under **Needs a call** or **Resolved**. An identical submission can be retried safely. If a retry conflicts with a request already on file, the website asks the visitor to call reception. Staff can agree a new appointment time during that call.
+
+Run `npm test` to check request handling, confirmation conflicts, search, pagination and response sizes against a disposable local database. The tests generate their own fictional records and leave the clinic database alone.
 
 ## Changes in this package
 

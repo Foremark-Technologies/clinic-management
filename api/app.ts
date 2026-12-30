@@ -18,6 +18,7 @@ import {
   str,
 } from './core';
 import { hashPassword, limit, login, logout, session } from './security';
+import { documents, patients } from './lists';
 import { BillingService } from './BillingService';
 import { isBookingOrigin, listRequests, prepareRequests, recordCall, requestVisit } from './appointmentRequests';
 const app = new Hono<Env>().basePath('/api');
@@ -28,17 +29,22 @@ const one = async (c: Ctx, sql: string, args: unknown[] = []) => found((await qu
 let doctorsReady = false;
 async function ensureDoctorsSchema(c: Ctx) {
   if (doctorsReady) return;
-  for (const col of [
-    "slug text DEFAULT ''",
-    "experience text DEFAULT ''",
-    "languages text DEFAULT 'English'",
-    "consultation_fee text DEFAULT '₹500'",
-    "bio text DEFAULT ''",
-    "focus_areas text DEFAULT ''",
-    'is_active boolean NOT NULL DEFAULT true',
-  ]) {
-    await query(c, `ALTER TABLE doctors ADD COLUMN IF NOT EXISTS ${col}`);
-  }
+  // A normal cold start reads the catalog once and takes no ALTER lock.
+  await query(c, `DO $doctors$
+    BEGIN
+      IF (SELECT count(*) FROM pg_attribute WHERE attrelid='doctors'::regclass
+          AND NOT attisdropped AND attname IN
+          ('slug','experience','languages','consultation_fee','bio','focus_areas','is_active')) < 7 THEN
+        ALTER TABLE doctors
+          ADD COLUMN IF NOT EXISTS slug text DEFAULT '',
+          ADD COLUMN IF NOT EXISTS experience text DEFAULT '',
+          ADD COLUMN IF NOT EXISTS languages text DEFAULT 'English',
+          ADD COLUMN IF NOT EXISTS consultation_fee text DEFAULT '₹500',
+          ADD COLUMN IF NOT EXISTS bio text DEFAULT '',
+          ADD COLUMN IF NOT EXISTS focus_areas text DEFAULT '',
+          ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+      END IF;
+    END $doctors$`);
   doctorsReady = true;
 }
 app.onError((e, c) => {
@@ -141,7 +147,7 @@ app.post('/public/complaints', async (c) => c.json(await complaint(c), 201));
 app.post('/public/appointment-requests', requestVisit);
 app.use('/admin/*', async (c, next) => {
   await session(c);
-  if (!/^\/api\/admin\/(patients(\/\d+)?|appointments|appointment-requests|estimates|invoices|complaints)$/.test(c.req.path))
+  if (!/^\/api\/admin\/(patients(\/\d+)?|appointments|appointment-requests|estimates|invoices|complaints|(patients|invoices|estimates|appointment-requests)\/search)$/.test(c.req.path))
     owner(c);
   await next();
 });
@@ -243,21 +249,8 @@ app.on(['POST', 'PATCH'], '/admin/services', async (c) => {
     ),
   );
 });
-app.get('/admin/patients', async (c) => {
-  const q = str(c.req.query('q'), 120, false);
-  return c.json(
-    await query(
-      c,
-      `SELECT p.id,p.name,p.phone,p.patient_code,p.age,p.sex,
- lastvisit.visit_date::text AS last_visit,lastvisit.doctor_id AS last_doctor_id,d.name AS last_doctor
- FROM patients p LEFT JOIN LATERAL (SELECT a.visit_date,a.doctor_id FROM appointments a
- WHERE a.patient_id=p.id AND a.visit_date<=clinic_today() AND a.status NOT IN ('Booked','Cancelled') ORDER BY a.visit_date DESC,a.id DESC LIMIT 1) lastvisit ON true
- LEFT JOIN doctors d ON d.id=lastvisit.doctor_id
- WHERE strpos(lower(concat_ws(' ',p.name,p.phone,p.patient_code)),lower($1))>0 ORDER BY lastvisit.visit_date DESC NULLS LAST,p.id DESC`,
-      [q],
-    ),
-  );
-});
+app.get('/admin/patients', patients);
+app.post('/admin/patients/search', patients);
 app.get('/admin/patients/:id', async (c) => {
   const params = [id(c.req.param('id'))];
   const [patient, history] = await Promise.all([
@@ -298,20 +291,8 @@ app.on(['POST', 'PATCH'], '/admin/patients', async (c) => {
     ),
   );
 });
-app.delete('/admin/doctors', async (c) => {
-  await ensureDoctorsSchema(c);
-  const doctorId = id(c.var.body.id);
-  try {
-    return c.json(await one(c, 'DELETE FROM doctors WHERE id=$1 RETURNING id', [doctorId]));
-  } catch (e) {
-    if ((e as Error & { code?: string }).code === '23503')
-      return c.json(
-        await one(c, 'UPDATE doctors SET is_active=false WHERE id=$1 RETURNING id', [doctorId]),
-      );
-    throw e;
-  }
-});
 app.get('/admin/appointment-requests', listRequests);
+app.post('/admin/appointment-requests/search', listRequests);
 app.post('/admin/appointment-requests', recordCall);
 app.get('/admin/appointments', async (c) => {
   await prepareRequests(c);
@@ -397,14 +378,8 @@ app.on(['POST', 'PATCH'], '/admin/visits', async (c) => {
   );
 });
 for (const kind of ['invoices', 'estimates'] as const) {
-  app.get('/admin/' + kind, async (c) =>
-    c.json(
-      await query(
-        c,
-        `SELECT d.*,p.name,p.patient_code,p.phone FROM ${kind} d JOIN patients p ON p.id=d.patient_id ORDER BY d.id DESC`,
-      ),
-    ),
-  );
+  app.get('/admin/' + kind, (c) => documents(c, kind));
+  app.post('/admin/' + kind + '/search', (c) => documents(c, kind));
   app.post('/admin/' + kind, async (c) => c.json(await new BillingService(c).create(kind), 201));
 }
 app.patch('/admin/invoices', async (c) => c.json(await new BillingService(c).update()));
@@ -575,18 +550,5 @@ app.on(['POST', 'PATCH'], '/admin/staff', async (c) => {
       edit ? [...args, id(b.id)] : args,
     ),
   );
-});
-app.delete('/admin/doctors', async (c) => {
-  await ensureDoctorsSchema(c);
-  const doctorId = id(c.var.body.id);
-  try {
-    return c.json(await one(c, 'DELETE FROM doctors WHERE id=$1 RETURNING id', [doctorId]));
-  } catch (e) {
-    if ((e as Error & { code?: string }).code === '23503')
-      return c.json(
-        await one(c, 'UPDATE doctors SET is_active=false WHERE id=$1 RETURNING id', [doctorId]),
-      );
-    throw e;
-  }
 });
 app.notFound((c) => c.json({ error: 'Route unavailable.' }, 404));

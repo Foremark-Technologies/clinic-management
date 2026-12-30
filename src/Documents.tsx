@@ -10,6 +10,7 @@ import {
   Form,
   Grid,
   Modal,
+  PageNav,
   PatientSelect,
   Print,
   Status,
@@ -26,22 +27,20 @@ export function Documents({ billing }: { billing: boolean }) {
   const [pdfError, setPdfError] = useState('');
   const params = new URLSearchParams(location.search);
   const path = 'admin/' + (billing ? 'invoices' : 'estimates');
-  const { data = [], loading, reload } = useLoad<R[]>(path, true);
+  const [page, setPage] = useState(1);
   const [adding, set] = useState(params.has('patient'));
   const [filter, pick] = useState(params.get('status') || ''),
     [q, search] = useState(''),
     [action, show] = useState('');
   const label = billing ? 'bill' : 'estimate';
-  const row = data.find((r) => r.id === Number(params.get('id')));
-  const list = data.filter(
-    (r) =>
-      (!filter || r.status === filter) &&
-      [r.estimate_no, r.invoice_no, r.name, r.patient_code]
-        .join(' ')
-        .toLowerCase()
-        .includes(q.toLowerCase().trim()),
-  );
-  if (loading) return loading;
+  const selected = params.get('id');
+  const term = selected ? '' : q.trim();
+  const query = new URLSearchParams(selected ? { id: selected } :
+    { status: filter, page: String(page) });
+  const { data: list = [], loading, reload } = useLoad<R[]>(
+    path + (term ? '/search?' : '?') + query, true, term ? 250 : 0, term);
+  const row = selected ? list[0] : undefined;
+  if (selected && !row) return loading || <p>Record unavailable. <a href={location.pathname}>Back to list</a></p>;
   if (row)
     return (
       <>
@@ -158,11 +157,12 @@ export function Documents({ billing }: { billing: boolean }) {
             aria-label="Search records"
             type="search"
             placeholder="Patient or number"
+            maxLength={120}
             value={q}
-            onChange={(e) => search(e.target.value)}
+            onChange={(e) => { search(e.target.value); setPage(1); }}
           />
           {billing && (
-            <select aria-label="Payment status" value={filter} onChange={(e) => pick(e.target.value)}>
+            <select aria-label="Payment status" value={filter} onChange={(e) => { pick(e.target.value); setPage(1); }}>
               <option value="">All statuses</option>
               {['Due', 'Paid', 'Void'].map((s) => (
                 <option key={s}>{s}</option>
@@ -176,7 +176,7 @@ export function Documents({ billing }: { billing: boolean }) {
         </button>
       </div>
       {adding && <Composer billing={billing} close={() => set(false)} />}
-      <Table
+      {loading || <Table
         headers={[
           billing ? 'Invoice' : 'Estimate',
           'Patient',
@@ -205,11 +205,12 @@ export function Documents({ billing }: { billing: boolean }) {
               {billing && r.payment_mode && <span className="paymentMethod">{r.payment_mode}</span>}
             </td>
             <td>
-              <a href={'?id=' + r.id}>View bill</a>
+              <a href={'?id=' + r.id}>View {label}</a>
             </td>
           </tr>
         ))}
-      </Table>
+      </Table>}
+      {!loading && <PageNav page={page} setPage={setPage} rows={list} />}
     </section>
   );
 }

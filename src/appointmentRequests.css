@@ -3,7 +3,8 @@
 .callbacks .callbackToggle { gap: 10px; font-weight: 650; font-size: 15px; white-space: normal; text-align: left; flex-wrap: wrap; }
 .callbackToggle span { font-size: 13px; color: var(--muted); font-weight: 450; }
 .callbackToggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
-.callbackTabs { padding: 16px 0 10px; }
+.callbackTabs { padding: 16px 0 10px; flex-wrap: wrap; gap: 10px; }
+.callbackTabs input[type="search"] { flex: 1 1 220px; min-width: 0; max-width: 340px; }
 .callbackRow {
   display: grid;
   grid-template-columns: 1fr 1.35fr 1.1fr auto;

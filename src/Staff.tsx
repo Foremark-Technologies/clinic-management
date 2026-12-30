@@ -25,6 +25,7 @@ import {
   Form,
   Grid,
   Modal,
+  PageNav,
   Status,
   Table,
   useClinic,
@@ -411,27 +412,25 @@ function NewToken({ day, initial, close }: { day: string; initial?: number; clos
   const [doctor, setDoctor] = useState('');
   const [date, setDate] = useState(day);
   const hasSearch = Boolean(query.trim() || age || sex);
-  const { data, loading } = useLoad<R[]>(hasSearch ? 'admin/patients?q=' + encodeURIComponent(query.trim()) : '');
-  const matches = data?.filter(p => (!age || String(p.age) === age) && (!sex || p.sex === sex));
-  const initialPatient = useLoad(initial ? 'admin/patients/' + initial : '');
+  const term = selected ? '' : query.trim();
+  const lookup = new URLSearchParams({ age, sex, limit: '8' });
+  const { data, loading } = useLoad<R[]>(hasSearch && !selected
+    ? 'admin/patients' + (term ? '/search?' : '?') + lookup : '', false, 250, term);
+  const matches = data;
+  const initialPatient = useLoad<R[]>(initial ? 'admin/patients?id=' + initial : '');
   const initialized = useRef(false);
-  const suggestedInitial = useRef(false);
   const doctorTouched = useRef(false);
   useEffect(() => {
-    const p = initialPatient.data?.patient;
+    const p = initialPatient.data?.[0];
     if (p && !initialized.current) {
       initialized.current = true;
       setSelected(p); setName(p.name); setPhoneNumber(p.phone || ''); setAge(''); setSex(''); setQuery(p.name);
-      if (p.last_doctor_id && doctors.some(d => d.id === p.last_doctor_id)) setDoctor(String(p.last_doctor_id));
+      if (!doctorTouched.current && p.last_doctor_id && doctors.some(d => d.id === p.last_doctor_id)) setDoctor(String(p.last_doctor_id));
     }
   }, [initialPatient.data, doctors]);
-  useEffect(() => {
-    if (!initial || selected?.id !== initial || !data || suggestedInitial.current) return;
-    const p = data.find(row => row.id === initial);
-    if (!p) return;
-    suggestedInitial.current = true;
-    if (!doctorTouched.current && p.last_doctor_id && doctors.some(d => d.id === p.last_doctor_id)) setDoctor(String(p.last_doctor_id));
-  }, [initial, selected?.id, data, doctors]);
+  if (initial && !initialPatient.data?.[0]) return <Modal title="New token" close={close}>
+    {initialPatient.loading || <p>Patient unavailable. Close this window and choose another record.</p>}
+  </Modal>;
   function selectPatient(p: R) {
     setSelected(p); setName(p.name); setPhoneNumber(p.phone || ''); setAge(''); setSex(''); setQuery(p.name);
     if (p.last_doctor_id && doctors.some(d => d.id === p.last_doctor_id)) setDoctor(String(p.last_doctor_id));
@@ -510,13 +509,13 @@ function Patients() {
   const selected = params.get('id');
   const { clinic } = useClinic();
   const tokenDialog = params.has('new') ? <NewToken day={clinic.today} initial={Number(params.get('patient')) || undefined} close={() => navigate('/admin/patients' + (selected ? '?id=' + encodeURIComponent(selected) : ''), true)} /> : null;
-  const { data = [], loading } = useLoad<R[]>(selected ? '' : 'admin/patients', true);
+  const [page, setPage] = useState(1);
+  const term = q.trim();
+  const path = 'admin/patients' + (term ? '/search' : '') + '?page=' + page;
+  const { data: list = [], loading } = useLoad<R[]>(selected ? '' : path, true, term ? 250 : 0, term);
   const { owner } = useClinic();
   const details = useLoad(selected ? 'admin/patients/' + encodeURIComponent(selected) : '', true);
   const p = details.data?.patient;
-  const list = data.filter((r) =>
-    [r.name, r.phone, r.patient_code].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
-  );
   if (selected)
     return !p ? (
       details.loading
@@ -587,8 +586,9 @@ function Patients() {
           type="search"
           aria-label="Find a patient"
           placeholder="Name, phone or code"
+          maxLength={120}
           value={q}
-          onChange={(e) => search(e.target.value)}
+          onChange={(e) => { search(e.target.value); setPage(1); }}
         />
       </div>
       {loading || (
@@ -610,6 +610,7 @@ function Patients() {
           ))}
         </Table>
       )}
+      {!loading && <PageNav page={page} setPage={setPage} rows={list} />}
     </section>
   );
 }

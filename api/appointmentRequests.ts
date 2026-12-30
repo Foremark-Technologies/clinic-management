@@ -1,4 +1,4 @@
-import { choice, date, id, need, phone, Problem, str, type Ctx } from './core';
+import { choice, date, id, need, patientSearch, phone, Problem, str, type Ctx } from './core';
 import { limit } from './security';
 import { requestSchema } from '../migrations/003_appointment_requests';
 
@@ -33,14 +33,27 @@ export async function requestVisit(c: Ctx) {
   const args = [b.submission_id, str(b.name), phone(b.phone), id(b.doctor_id), day, time,
     choice(b.mode, ['in-clinic', 'telehealth']), str(b.note, 300, false)];
   await prepareRequests(c);
-  // Identical retries get the same generic response. No patient search or booking lookup is public.
-  const [doctor] = await c.env.db.query(
+  const [result] = await c.env.db.query(
     `WITH available AS (SELECT id FROM doctors WHERE id=$4 AND is_active),
       added AS (INSERT INTO appointment_requests
         (submission_id,name,phone,doctor_id,requested_date,requested_time,mode,note)
-        SELECT $1,$2,$3,id,$5,$6,$7,$8 FROM available ON CONFLICT DO NOTHING)
-      SELECT id FROM available`, args);
-  need(doctor, 'That doctor is unavailable. Refresh and choose a doctor.');
+        SELECT $1,$2,$3,id,$5,$6,$7,$8 FROM available ON CONFLICT DO NOTHING RETURNING id)
+      SELECT EXISTS (SELECT 1 FROM available) AS active, EXISTS (SELECT 1 FROM added) AS saved`, args);
+  need(result.active, 'That doctor is unavailable. Refresh and choose a doctor.');
+  if (!result.saved) {
+    // A concurrent insert can block ON CONFLICT but be invisible to that statement's
+    // snapshot. Recheck in a new statement. Never edit a request by guessing its details.
+    const [prior] = await c.env.db.query(
+      `SELECT name=$2 AND phone=$3 AND doctor_id=$4 AND requested_date=$5
+          AND requested_time=$6 AND mode=$7 AND note=$8 AS identical
+       FROM appointment_requests
+       WHERE submission_id=$1 OR (status='Pending' AND doctor_id=$4 AND requested_date=$5
+         AND requested_time=$6 AND phone=$3 AND lower(name)=lower($2))
+       ORDER BY (submission_id=$1) DESC LIMIT 1`, args);
+    if (!prior?.identical) throw new Problem(
+      'These details were not saved. Call reception to check or change an earlier request.', 409,
+    );
+  }
   return c.json({ received: true }, 202);
 }
 
@@ -53,23 +66,36 @@ export async function listRequests(c: Ctx) {
       "SELECT count(*)::int AS total FROM appointment_requests WHERE status='Pending'",
     ));
   }
-  const rows = await c.env.db.query(
-    `SELECT r.id, r.name, r.phone, r.mode, r.note, r.created_at, r.status, r.doctor_id,
-       r.requested_date::text AS day, to_char(r.requested_time, 'HH24:MI') AS time,
-       d.name AS doctor, a.token_no, a.visit_date::text AS booked_day,
-       to_char(a.visit_time, 'HH24:MI') AS booked_time, a.status AS token_status,
-       count(*) OVER ()::int AS total,
+  const selected = c.req.query('id');
+  const term = c.req.method === 'POST' ? patientSearch(c.var.body.q) : '';
+  const status = history ? "status <> 'Pending'" : "status = 'Pending'";
+  const where = status + (term ? " AND (strpos(lower(name),lower($2))>0 OR strpos(phone,$2)>0)" : '');
+  const order = history ? 'r.id DESC' : 'r.requested_date,r.requested_time,r.id';
+  // Page before joining. Polls need only the last call, not the full patient history.
+  const window = selected
+    ? 'SELECT *,1 AS total FROM appointment_requests WHERE id=$1'
+    : `SELECT r.*, (SELECT count(*)::int FROM appointment_requests WHERE ${where}) AS total
+       FROM appointment_requests r WHERE ${where} ORDER BY ${order} LIMIT 20 OFFSET $1`;
+  // Keep older, already-open staff tabs usable during a rollout.
+  const details = selected || c.req.query('summary') !== '1'
+    ? `r.note,
        COALESCE((SELECT json_agg(json_build_object('outcome',l.outcome,'note',l.note,
           'staff',u.name,'at',l.called_at) ORDER BY l.id DESC)
           FROM appointment_calls l JOIN users u ON u.id=l.staff_id WHERE l.request_id=r.id),'[]') AS calls,
        CASE WHEN r.status='Pending' THEN COALESCE((SELECT json_agg(json_build_object(
           'id',p.id,'code',p.patient_code,'name',p.name,'age',p.age))
-          FROM patients p WHERE p.phone=r.phone),'[]') END AS matches
-     FROM appointment_requests r JOIN doctors d ON d.id=r.doctor_id
+          FROM patients p WHERE p.phone=r.phone),'[]') END AS matches`
+    : `(SELECT json_build_object('outcome',l.outcome,'at',l.called_at)
+        FROM appointment_calls l WHERE l.request_id=r.id ORDER BY l.id DESC LIMIT 1) AS last_call`;
+  const rows = await c.env.db.query(
+    `WITH page AS MATERIALIZED (${window})
+     SELECT r.id, r.name, r.phone, r.mode, r.created_at, r.status, r.doctor_id, r.total,
+       r.requested_date::text AS day, to_char(r.requested_time, 'HH24:MI') AS time,
+       d.name AS doctor, a.token_no, a.visit_date::text AS booked_day,
+       to_char(a.visit_time, 'HH24:MI') AS booked_time, a.status AS token_status, ${details}
+     FROM page r JOIN doctors d ON d.id=r.doctor_id
      LEFT JOIN appointments a ON a.id=r.appointment_id
-     WHERE (r.status <> 'Pending')=$1
-     ORDER BY CASE WHEN $1 THEN r.id END DESC, r.requested_date, r.requested_time, r.id
-     LIMIT 20 OFFSET $2`, [history, (page - 1) * 20]);
+     ORDER BY ${order}`, selected ? [id(selected)] : [(page - 1) * 20, ...(term ? [term] : [])]);
   return c.json(rows);
 }
 
